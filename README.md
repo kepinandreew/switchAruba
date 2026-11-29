@@ -9,7 +9,7 @@
 <p align="center">
   <img alt="macOS" src="https://img.shields.io/badge/macOS-Universal%20(M1%2FM2%2FM3%2FIntel)-0f172a?style=flat-square&logo=apple&logoColor=white">
   <img alt="Windows" src="https://img.shields.io/badge/Windows-10%20%7C%2011-0f172a?style=flat-square&logo=windows&logoColor=white">
-  <img alt="Version" src="https://img.shields.io/badge/version-1.0.33-0ea5e9?style=flat-square">
+  <img alt="Version" src="https://img.shields.io/badge/version-1.0.34-0ea5e9?style=flat-square">
 </p>
 
 <p align="center">
@@ -40,7 +40,8 @@
 - **Direct Interactive Port VLAN Configuration** — Click ports directly on the visual faceplate or select rows in the Ports table to configure **Access (Untagged)** or **Trunk (Native + Tagged)** VLANs without writing CLI commands manually.
 - **Bulk IP Range Discovery & Auto-Cleanup** — Add entire subnets or IP ranges (e.g. `10.0.0.2 - 10.0.0.50`), sort switches naturally by IP, and remove unreachable hosts in one click with **Delete offline**.
 - **Port Naming & LLDP Auto-Discovery** — Rename ports directly from the table or auto-populate port descriptions from connected LLDP neighbors.
-- **Network Topology Map & Client Locator** — Interactive LLDP/CDP topology map and network-wide MAC address path finder.
+- **Network Topology Map & Client Locator** — Interactive LLDP/CDP topology map, VLAN path highlight overlay, offline OUI MAC brand detection, and network-wide MAC address path finder.
+- **Native Switch PoE Scheduler & Live Clock Sync** — Schedule automatic PoE ON/OFF windows, custom day-of-week rules, monthly/one-time triggers, or scheduled PoE power-cycles natively inside Aruba AOS-CX (`job` + `schedule`) and AOS-S (`job ... config-save`) switches — complete with live switch clock, date, weekday, timezone, and NTP verification & 1-click sync.
 - **Safe Batch Firmware Management** — Upload firmware via SSH/SFTP (AOS-S) or HTTPS REST (AOS-CX) with bottom-up topology reboot ordering and per-switch firmware hold locks.
 
 ---

@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.0.34
+- **Native Switch PoE Scheduler (`⏰ PoE Schedule`)**:
+  - Schedule automatic PoE power control directly inside **Aruba AOS-CX** (`job` + `schedule`) and **Aruba AOS-S / ProCurve** (`job ... at ... on ... config-save`) switches so schedules execute autonomously on the switch hardware even when MySwitch and the PC are powered off.
+  - Supports **Window (`PoE ON` → `PoE OFF`, including overnight windows crossing midnight)**, **PoE ON Only**, **PoE OFF Only**, and **Scheduled PoE Power-Cycle / Restart**, with full custom recurrence: **any custom combination of days (`Minggu`–`Sabtu`, e.g. Saturday only, Weekdays, Weekend)**, **Daily**, **Monthly (`1–31`)**, or **One-Time Date (`YYYY-MM-DD`)**.
+  - Zero-extra-SSH parser reads existing PoE schedules from `running-config`, surfaces them in **Switch Overview** (`⏰ PoE Schedules`) and per-port `⏰ Sched` badges, and supports **Create, Edit, Pause/Resume (`disable`/`enable`), and Delete** with full CLI preview.
+- **Live Switch Clock, Weekday, Date & Timezone Verification + 1-Click Sync**:
+  - Automatically checks the switch's live wall-clock date, day-of-week, time, and timezone (`show clock` / `show time`) against the local PC clock when opening the PoE Scheduler, catching unconfigured switches stuck in `1970`/`2016` or running on `UTC` instead of local timezone (e.g. `Asia/Jakarta` / `UTC+7`).
+  - Provides both a **1-click `🕒 Sinkronkan Jam Sekarang`** action and an automatic checkbox to sync timezone (`clock timezone` / `time timezone`), wall-clock date/time, and optional **NTP Server** in the same SSH pass as the PoE schedule.
+
 ## 1.0.33
 - **Export Switch Template to `.cfg` File & Copy Console CLI Script**:
   - Added **📤 Export .cfg / Console CLI** directly inside **🧩 Templates**, **💾 Save Template**, and **🧩 Apply Template** so engineers provisioning a brand-new unboxed switch via a serial Console cable (PuTTY / TeraTerm / Terminal) or web config upload can export a ready-to-use `.cfg` file or copy the full CLI script to clipboard in one click.

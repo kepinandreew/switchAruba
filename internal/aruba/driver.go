@@ -273,6 +273,7 @@ func parseInto(s *Snapshot) {
 		}
 	}
 	s.RunningConfig = raw["config"]
+	s.PoESchedules = ParsePoESchedules(s.Family, raw["config"])
 	if saved, ok := ConfigStatusSaved(raw["configstatus"]); ok {
 		s.Facts.ConfigSaved = &saved
 	}

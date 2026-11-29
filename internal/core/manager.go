@@ -807,6 +807,13 @@ func (m *Manager) Detail(id string) (Detail, error) {
 					snap = &full
 				}
 			}
+			if snap != nil && len(snap.PoESchedules) == 0 && snap.RunningConfig != "" {
+				if scheds := aruba.ParsePoESchedules(snap.Family, snap.RunningConfig); len(scheds) > 0 {
+					full := *snap
+					full.PoESchedules = scheds
+					snap = &full
+				}
+			}
 			return Detail{SwitchView: v, Snapshot: snap, Backups: backups}, nil
 		}
 	}
@@ -1398,4 +1405,144 @@ func (m *Manager) VLANOverview() []SwitchVLANs {
 			Family: snap.Family.Label(), Editable: ro == "", ReadOnly: ro})
 	}
 	return out
+}
+
+// CheckSwitchClock reads the live clock on switch id and compares it against this PC's time.
+func (m *Manager) CheckSwitchClock(id string) (aruba.SwitchClockStatus, error) {
+	sw, ok := m.st.Switch(id)
+	if !ok {
+		return aruba.SwitchClockStatus{}, errors.New("switch not found")
+	}
+	fam := m.family(id, sw)
+	m.mu.Lock()
+	snap := m.snaps[id]
+	m.mu.Unlock()
+	var out aruba.SwitchClockStatus
+	err := m.withSession(id, 30*time.Second, func(ctx context.Context, s *sshx.Session, detected aruba.Family) error {
+		useFam := fam
+		if detected == aruba.FamilyAOSCX || detected == aruba.FamilyAOSS {
+			useFam = detected
+		}
+		var rerr error
+		out, rerr = aruba.ReadSwitchClock(ctx, s, useFam, snap, time.Now())
+		return rerr
+	})
+	return out, err
+}
+
+func (m *Manager) PreviewClockSync(id string, req aruba.ClockSyncRequest) ([]string, error) {
+	sw, ok := m.st.Switch(id)
+	if !ok {
+		return nil, errors.New("switch not found")
+	}
+	fam := m.family(id, sw)
+	if fam == "" || fam == aruba.FamilyAuto {
+		fam = aruba.FamilyAOSCX
+	}
+	return aruba.BuildClockSyncCommands(fam, req, time.Now())
+}
+
+func (m *Manager) ApplyClockSync(id string, req aruba.ClockSyncRequest) (aruba.ApplyResult, error) {
+	var res aruba.ApplyResult
+	var sent []string
+	err := m.withSession(id, 2*time.Minute, func(ctx context.Context, s *sshx.Session, detected aruba.Family) error {
+		cmds, berr := aruba.BuildClockSyncCommands(detected, req, time.Now())
+		if berr != nil {
+			return berr
+		}
+		sent = cmds
+		res = aruba.ApplyCommands(ctx, s, cmds)
+		return nil
+	})
+	if len(sent) > 0 {
+		m.noteApplied(id, sent, res)
+	}
+	if err != nil {
+		return res, err
+	}
+	go m.Enqueue(id)
+	return res, nil
+}
+
+func (m *Manager) PreviewPoESchedule(id string, req aruba.PoEScheduleSaveRequest) ([]string, error) {
+	sw, ok := m.st.Switch(id)
+	if !ok {
+		return nil, errors.New("switch not found")
+	}
+	fam := m.family(id, sw)
+	if fam == "" || fam == aruba.FamilyAuto {
+		fam = aruba.FamilyAOSCX
+	}
+	m.mu.Lock()
+	var existing []aruba.PoESchedule
+	if snap := m.snaps[id]; snap != nil {
+		existing = aruba.ParsePoESchedules(fam, snap.RunningConfig)
+	}
+	m.mu.Unlock()
+	return aruba.BuildPoEScheduleSaveCommands(fam, req, time.Now(), existing)
+}
+
+func (m *Manager) ApplyPoESchedule(id string, req aruba.PoEScheduleSaveRequest) (aruba.ApplyResult, error) {
+	var res aruba.ApplyResult
+	var sent []string
+	m.mu.Lock()
+	var snapCfg string
+	if snap := m.snaps[id]; snap != nil {
+		snapCfg = snap.RunningConfig
+	}
+	m.mu.Unlock()
+	err := m.withSession(id, 3*time.Minute, func(ctx context.Context, s *sshx.Session, detected aruba.Family) error {
+		existing := aruba.ParsePoESchedules(detected, snapCfg)
+		cmds, berr := aruba.BuildPoEScheduleSaveCommands(detected, req, time.Now(), existing)
+		if berr != nil {
+			return berr
+		}
+		sent = cmds
+		res = aruba.ApplyCommands(ctx, s, cmds)
+		return nil
+	})
+	if len(sent) > 0 {
+		m.noteApplied(id, sent, res)
+	}
+	if err != nil {
+		return res, err
+	}
+	go m.Enqueue(id)
+	return res, nil
+}
+
+func (m *Manager) PreviewDeletePoESchedule(id string, req aruba.PoEScheduleDelete) ([]string, error) {
+	sw, ok := m.st.Switch(id)
+	if !ok {
+		return nil, errors.New("switch not found")
+	}
+	fam := m.family(id, sw)
+	if fam == "" || fam == aruba.FamilyAuto {
+		fam = aruba.FamilyAOSCX
+	}
+	m.mu.Lock()
+	var existing []aruba.PoESchedule
+	if snap := m.snaps[id]; snap != nil {
+		existing = aruba.ParsePoESchedules(fam, snap.RunningConfig)
+	}
+	m.mu.Unlock()
+	return aruba.BuildPoEScheduleDeleteCommands(fam, req, existing)
+}
+
+func (m *Manager) ApplyDeletePoESchedule(id string, req aruba.PoEScheduleDelete) (aruba.ApplyResult, error) {
+	cmds, err := m.PreviewDeletePoESchedule(id, req)
+	if err != nil {
+		return aruba.ApplyResult{}, err
+	}
+	var res aruba.ApplyResult
+	err = m.withSession(id, 2*time.Minute, func(ctx context.Context, s *sshx.Session, _ aruba.Family) error {
+		res = aruba.ApplyCommands(ctx, s, cmds)
+		return nil
+	})
+	m.noteApplied(id, cmds, res)
+	if err != nil {
+		return res, err
+	}
+	go m.Enqueue(id)
+	return res, nil
 }

@@ -14,8 +14,20 @@ export function AppLock() {
   return window['go']['main']['App']['AppLock']();
 }
 
+export function ApplyClockSync(arg1, arg2) {
+  return window['go']['main']['App']['ApplyClockSync'](arg1, arg2);
+}
+
 export function ApplyDanteProfile(arg1, arg2) {
   return window['go']['main']['App']['ApplyDanteProfile'](arg1, arg2);
+}
+
+export function ApplyDeletePoESchedule(arg1, arg2) {
+  return window['go']['main']['App']['ApplyDeletePoESchedule'](arg1, arg2);
+}
+
+export function ApplyPoESchedule(arg1, arg2) {
+  return window['go']['main']['App']['ApplyPoESchedule'](arg1, arg2);
 }
 
 export function ApplyPortAccess(arg1, arg2) {
@@ -64,6 +76,10 @@ export function ChangeDataFolder(arg1, arg2) {
 
 export function CheckForUpdate() {
   return window['go']['main']['App']['CheckForUpdate']();
+}
+
+export function CheckSwitchClock(arg1) {
+  return window['go']['main']['App']['CheckSwitchClock'](arg1);
 }
 
 export function ClearFinishedUpgrades() {
@@ -238,8 +254,20 @@ export function PortNameSuggestions(arg1) {
   return window['go']['main']['App']['PortNameSuggestions'](arg1);
 }
 
+export function PreviewClockSync(arg1, arg2) {
+  return window['go']['main']['App']['PreviewClockSync'](arg1, arg2);
+}
+
 export function PreviewDanteProfile(arg1, arg2) {
   return window['go']['main']['App']['PreviewDanteProfile'](arg1, arg2);
+}
+
+export function PreviewDeletePoESchedule(arg1, arg2) {
+  return window['go']['main']['App']['PreviewDeletePoESchedule'](arg1, arg2);
+}
+
+export function PreviewPoESchedule(arg1, arg2) {
+  return window['go']['main']['App']['PreviewPoESchedule'](arg1, arg2);
 }
 
 export function PreviewPortAccess(arg1, arg2) {

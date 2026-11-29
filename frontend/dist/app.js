@@ -1202,6 +1202,7 @@ function tabOverview(d, snap) {
     </dl></div></section>
     ${firmwareCard(d)}
     ${danteReadinessCard(d, snap)}
+    ${poeSchedulesCard(d, snap)}
     ${snap.cloud ? cloudCard(snap) : `<section class="panel"><h2>Management access</h2><div class="body">
       ${snap.web ? checkRow(d.port === 443 ? true : null, d.port === 443 ? "Read over HTTPS" : "Read over plain HTTP", d.port === 443 ? "" : "set the port to 443 to use HTTPS") : checkRow(sec.sshEnabled, "SSH enabled", sec.sshPort ? "port " + sec.sshPort + (sec.sshVersion ? ", version " + sec.sshVersion : "") : "")}
       ${checkRow(!sec.telnetEnabled, sec.telnetEnabled ? "Telnet is enabled" : "Telnet disabled", portSeen(sec.telnetPort, 23))}
@@ -1281,6 +1282,21 @@ function danteReadinessCard(d, snap) {
   </div></section>`;
 }
 
+function poeSchedulesCard(d, snap) {
+  if (!snap || snap.family === "instant-on" || snap.cloud || snap.web) return "";
+  const list = snap.poeSchedules || [];
+  return `<section class="panel"><h2>⏰ PoE Schedules${list.length ? `&nbsp;<span class="faint" style="font-weight:400">(${list.length})</span>` : ""}<span class="grow"></span><button class="btn small primary" onclick="openPoEScheduleModal()">${list.length ? "⏰ Kelola Jadwal PoE" : "+ Buat Jadwal PoE"}</button></h2><div class="body">
+    ${list.length ? list.map((sc) => `<div class="check-row" style="justify-content:space-between;gap:8px;border-bottom:1px solid var(--line-soft);padding:7px 0">
+      <div>
+        <b>${esc(sc.name || sc.id)}</b> <span class="tag mono" style="margin-left:4px">Port ${esc(sc.portsLabel || compress(sc.ports || []))}</span>
+        ${sc.enabled ? `<span class="sev okchip" style="font-size:10.5px;margin-left:4px">Aktif</span>` : `<span class="sev warning" style="font-size:10.5px;margin-left:4px">Dijeda</span>`}
+        <div class="faint" style="font-size:12px;margin-top:2px">${esc(sc.summary || "")}</div>
+      </div>
+      <button class="btn small" onclick="openPoEScheduleModal(null, '${esc(sc.id)}')">Edit</button>
+    </div>`).join("") : `<div class="faint" style="font-size:12.5px">Belum ada jadwal PoE otomatis di switch ini. Buat jadwal agar switch menyalakan/mematikan PoE otomatis sesuai hari &amp; jam (tetap jalan walau aplikasi ditutup).</div>`}
+  </div></section>`;
+}
+
 // what MySwitch saw when it tried the port itself
 function portSeen(state, port) {
   return { open: `port ${port} answers`, closed: `port ${port} refused`, filtered: `no answer on port ${port}`, redirect: `port ${port} only redirects to HTTPS` }[state] || "";
@@ -1356,10 +1372,12 @@ function tabPorts(snap) {
       ${canEdit && selCount === 1 ? `<button class="btn small" onclick="openCableDiagModal([...S.portSel][0])" title="Run copper TDR cable test (Open/Short/Distance)">🔬 Cable Test</button>` : ""}
       ${canEdit ? `<button class="btn small" onclick="openPortAdminModal([...S.portSel])">⏻ Enable/Disable</button>` : ""}
       ${canEdit ? `<button class="btn small" onclick="openPortPoEModal([...S.portSel])">⚡ PoE Power</button>` : ""}
+      ${canEdit ? `<button class="btn small" onclick="openPoEScheduleModal([...S.portSel])">⏰ Jadwal PoE</button>` : ""}
       ${canEdit ? `<button class="btn primary small" onclick="openPortVLANModal([...S.portSel])">⚙️ Configure VLAN</button>` : ""}
       <button class="btn small" onclick="clearPortSel()">Clear</button>
     </div>` : "";
 
+  const schedCnt = (snap.poeSchedules || []).length;
   return `<div class="ledclick">${ledPanel(snap)}</div>${selBar}${opticsPanel(snap)}<section class="panel">
     <h2 id="ptools">Ports<span class="grow"></span>
       <input type="search" class="psearch" placeholder="Search port, name, MAC, vendor…" value="${esc(f.q)}" oninput="S.pf.q=this.value;portRows()">
@@ -1369,6 +1387,7 @@ function tabPorts(snap) {
       ${canEdit ? `<button class="btn small" onclick="openPortNames()">${ICON.edit}Edit names</button>` : ""}
       ${canEdit ? `<button class="btn small" onclick="openPortAdminModal([...S.portSel])" ${selCount ? "" : "disabled"} title="Enable, disable (shutdown), or bounce selected ports">⏻ Admin ${selCount ? `(${selCount})` : ""}</button>` : ""}
       ${canEdit ? `<button class="btn small" onclick="openPortPoEModal([...S.portSel])" ${selCount ? "" : "disabled"}>⚡ PoE ${selCount ? `(${selCount})` : ""}</button>` : ""}
+      ${canEdit ? `<button class="btn small" onclick="openPoEScheduleModal([...S.portSel])" title="Atur jadwal otomatis PoE ON/OFF berdasarkan hari & jam langsung di dalam switch">⏰ PoE Schedule${schedCnt ? ` (${schedCnt})` : ""}</button>` : ""}
       ${canEdit ? `<button class="btn primary small" onclick="openPortVLANModal([...S.portSel])" ${selCount ? "" : "disabled"}>⚙️ Configure VLAN ${selCount ? `(${selCount})` : ""}</button>` : ""}</h2>
     <table class="ptable"><thead><tr><th style="width:32px"><input type="checkbox" title="Select all ports" ${allPicked ? "checked" : ""} onchange="selectAllPorts(this.checked)"></th><th>Port</th><th>Name</th><th>Status</th><th>Speed</th><th>Type</th><th>VLANs</th><th>MAC</th><th></th></tr></thead><tbody id="ptbody">${portRowsHTML(snap)}</tbody></table></section>`;
 }
@@ -1394,6 +1413,14 @@ function portMACs(snap) {
 // Rows of the Ports table, filtered by the search box and the two lists (#33).
 function portRowsHTML(snap) {
   const memb = portVLANs(snap), macs = portMACs(snap);
+  const schedByPort = {};
+  for (const sc of snap.poeSchedules || []) {
+    if (!sc.enabled) continue;
+    for (const pn of sc.ports || []) {
+      schedByPort[pn] = schedByPort[pn] || [];
+      schedByPort[pn].push(`${sc.name || sc.id}: ${sc.summary || ""}`);
+    }
+  }
   const canEdit = snap.family !== "instant-on";
   const f = S.pf || {};
   const q = (f.q || "").trim().toLowerCase(), qmac = q.replace(/[^0-9a-f]/g, "");
@@ -1427,6 +1454,7 @@ function portRowsHTML(snap) {
       mac = `<a onclick="macList(this,'${esc(x.name)}')">${ms.length} MACs</a>${showV ? `<div style="margin-top:2px">${vendorChip(showV, true)}</div>` : ""}`;
     }
     const poeBadge = x.poeOff ? ` <span class="tag" style="color:var(--warn);border-color:rgba(245,158,11,.35);background:rgba(245,158,11,.12)" title="PoE disabled on this port">PoE Off</span>` : x.poeMw ? ` <span class="tag" style="color:var(--up)">${(x.poeMw / 1000).toFixed(1)}W</span>` : "";
+    const schedBadge = schedByPort[x.name] ? ` <span class="tag" style="color:#38bdf8;border-color:rgba(56,189,248,.35);background:rgba(56,189,248,.12);cursor:pointer" title="${esc(schedByPort[x.name].join(" | "))}" onclick="openPoEScheduleModal(['${esc(x.name)}'])">⏰ Sched</span>` : "";
     const qosBadge = x.qosTrust ? ` <span class="tag" style="${x.qosTrust === "dscp" ? "color:#38bdf8;border-color:rgba(56,189,248,.35);background:rgba(56,189,248,.12)" : ""}" title="QoS trust ${esc(x.qosTrust)} active on this port">QoS: ${esc(x.qosTrust.toUpperCase())}</span>` : "";
     const eeeBadge = x.eeeOn ? ` <span class="tag" style="color:var(--warn);border-color:rgba(245,158,11,.35);background:rgba(245,158,11,.12)" title="Energy-Efficient Ethernet enabled (not recommended for Dante)">EEE On</span>` : "";
     const isFiber = x.cage === "sfp" || /sfp|fiber|1000sx|1000lx|100fx|10gbe-(?:sr|lr|er)|dac/i.test(x.type || "");
@@ -1435,7 +1463,7 @@ function portRowsHTML(snap) {
       : `<button class="btn small" onclick="openCableDiagModal('${esc(x.name)}')" title="Test kabel RJ45 (TDR) pada port ${esc(x.name)}">🔬</button>`;
     return `<tr data-port="${esc(x.name)}" class="${isSel ? "port-picked" : ""}">
       <td class="cb nogo"><input type="checkbox" ${isSel ? "checked" : ""} onchange="togglePortSelect('${esc(x.name)}')"></td>
-      <td class="mono"><b>${esc(x.name)}</b></td>${name}<td class="${cls}"><span class="ledkey" style="color:inherit;font-size:inherit"><span><i class="${c}"></i>${label}</span></span>${poeBadge}</td>
+      <td class="mono"><b>${esc(x.name)}</b></td>${name}<td class="${cls}"><span class="ledkey" style="color:inherit;font-size:inherit"><span><i class="${c}"></i>${label}</span></span>${poeBadge}${schedBadge}</td>
       <td>${esc(x.speed)}</td><td>${esc(x.type)}</td><td class="mono">${esc(memb[x.name] || x.vlan || "")}${qosBadge}${eeeBadge}</td><td>${mac}</td>
       <td style="text-align:right;white-space:nowrap">${canEdit ? `${tdrBtn} <button class="btn small" onclick="openPortAdminModal(['${esc(x.name)}'])" title="Enable, disable (shutdown), or bounce port ${esc(x.name)}">⏻</button> <button class="btn small" onclick="openPortPoEModal(['${esc(x.name)}'])" title="Manage PoE power on port ${esc(x.name)}">⚡ PoE</button> <button class="btn small" onclick="openPortVLANModal(['${esc(x.name)}'])" title="Configure VLAN on port ${esc(x.name)}">Edit VLAN</button>` : ""}</td></tr>`;
   }).join("");
@@ -2272,10 +2300,16 @@ async function openPortPoEModal(ports) {
     <div id="poeerr"></div>
   </div>
   <div class="foot">
+    <button class="btn" id="poeToSchedBtn" title="Atur jadwal otomatis PoE ON/OFF berdasarkan hari & jam">⏰ Buat Jadwal PoE…</button>
     <span class="grow"></span>
     <button class="btn" data-close>Cancel</button>
     <button class="btn primary" id="poePreviewBtn">Review changes</button>
   </div>`, true);
+
+  $("#poeToSchedBtn", m).onclick = () => {
+    closeModal();
+    openPoEScheduleModal(ports);
+  };
 
   $("#poePreviewBtn", m).onclick = async () => {
     const action = $("input[name=poeAct]:checked", m)?.value || "on";
@@ -2288,6 +2322,447 @@ async function openPortPoEModal(ports) {
       confirmCommands(req, cmds, "ApplyPortPoE");
     } catch (err) {
       $("#poeerr", m).innerHTML = `<div class="msg err">${esc(err.message)}</div>`;
+    }
+  };
+}
+
+async function openPoEScheduleModal(preselectedPorts, editId) {
+  const sw = S.detail;
+  if (!sw || !sw.snapshot) return;
+  const snap = sw.snapshot;
+  if (snap.family === "instant-on" || sw.cloud || sw.web) {
+    toast("PoE Schedule via CLI hanya didukung pada switch Aruba AOS-CX & AOS-S (SSH)", true);
+    return;
+  }
+  const isCX = snap.family === "aos-cx";
+  const schedules = snap.poeSchedules || [];
+  const allPorts = snap.ports || [];
+  const portByName = Object.fromEntries(allPorts.map((p) => [p.name, p]));
+  const infra = paInfra(snap);
+  const isFiberPort = (p) => p.cage === "sfp" || /sfp|fiber|1000sx|1000lx|100fx|10gbe-(?:sr|lr|er)|dac/i.test(p.type || "");
+  const copperPorts = allPorts.filter((p) => !isFiberPort(p)).map((p) => p.name);
+
+  let editingId = "";
+  const pickedPorts = new Set((preselectedPorts || []).filter((pn) => portByName[pn] && !isFiberPort(portByName[pn])));
+  const pickedDays = new Set([6]); // default Sabtu (Saturday)
+  const todayISO = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+  let lastClock = null;
+
+  const DAY_LABELS = [
+    [0, "Minggu"],
+    [1, "Senin"],
+    [2, "Selasa"],
+    [3, "Rabu"],
+    [4, "Kamis"],
+    [5, "Jumat"],
+    [6, "Sabtu"],
+  ];
+
+  const m = modal(`<h2>⏰ Native Switch PoE Scheduler — ${esc(sw.name || snap.facts?.hostname || sw.host)}</h2><div class="body">
+    <p class="muted" style="margin-top:0;font-size:12.8px">Jadwal disimpan <b>langsung di dalam sistem switch Aruba (${isCX ? "AOS-CX job + schedule" : "AOS-S job scheduler"})</b>. Sekali disimpan, switch akan menyalakan/mematikan PoE secara mandiri walaupun aplikasi MySwitch &amp; PC dalam keadaan mati.</p>
+
+    <div id="psClockBox" class="clock-box">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+        <span class="faint">🕒 Memeriksa jam, hari, tanggal &amp; timezone langsung dari switch…</span>
+        <button type="button" class="btn small" id="psRefreshClock">🔄 Cek Ulang Jam</button>
+      </div>
+    </div>
+
+    ${schedules.length ? `<div style="margin-bottom:16px">
+      <div style="font-size:13px;font-weight:600;margin-bottom:6px">📋 Jadwal PoE Tersimpan di Switch (${schedules.length})</div>
+      <div style="border:1px solid var(--line);border-radius:8px;overflow:hidden">
+        <table><thead><tr><th>Nama Jadwal</th><th>Port</th><th>Waktu &amp; Pengulangan</th><th>Status</th><th style="text-align:right">Aksi</th></tr></thead><tbody>
+          ${schedules.map((sc) => `<tr>
+            <td><b>${esc(sc.name || sc.id)}</b>${sc.managedByMs ? "" : ` <span class="faint" style="font-size:11px">(CLI)</span>`}</td>
+            <td class="mono">${esc(sc.portsLabel || compress(sc.ports || []))}</td>
+            <td style="font-size:12.5px">${esc(sc.summary || "")}</td>
+            <td>${sc.enabled ? `<span class="sev okchip">Aktif</span>` : `<span class="sev warning">Dijeda</span>`}</td>
+            <td style="text-align:right;white-space:nowrap">
+              <button type="button" class="btn small" data-ps-edit="${esc(sc.id)}">✏️ Edit</button>
+              <button type="button" class="btn small" data-ps-toggle="${esc(sc.id)}" data-ps-dis="${sc.enabled ? "1" : "0"}">${sc.enabled ? "⏸ Jeda" : "▶ Aktifkan"}</button>
+              <button type="button" class="btn small danger" data-ps-del="${esc(sc.id)}">🗑 Hapus</button>
+            </td>
+          </tr>`).join("")}
+        </tbody></table>
+      </div>
+    </div>` : ""}
+
+    <div style="padding:14px;border:1px solid var(--line);border-radius:8px;background:rgba(15,23,42,.45)">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px">
+        <div style="font-size:13.5px;font-weight:600" id="psFormTitle">➕ Buat Jadwal PoE Baru</div>
+        <button type="button" class="btn small" id="psResetEdit" style="display:none">Batal Edit (Buat Baru)</button>
+      </div>
+
+      <div class="row">
+        <label class="f" style="flex:1.2"><span>Nama Jadwal</span>
+          <input type="text" id="psName" placeholder="contoh: Sabtu Kantor, AP Ruang Rapat, CCTV" maxlength="36">
+        </label>
+        <label class="f" style="flex:1.4"><span>Mode Aksi PoE</span>
+          <select id="psMode">
+            <option value="window">Rentang Jam: Nyalakan PoE (ON) → Matikan PoE (OFF)</option>
+            <option value="off">Hanya Matikan PoE (OFF) pada Jam Tertentu</option>
+            <option value="on">Hanya Nyalakan PoE (ON) pada Jam Tertentu</option>
+            <option value="cycle">Restart / Power-Cycle PoE (Mati sejenak lalu Nyala)</option>
+          </select>
+        </label>
+      </div>
+
+      <div class="row" style="align-items:flex-end">
+        <label class="f" id="psOnWrap"><span>⚡ Jam Nyala PoE (ON)</span>
+          <input type="time" id="psOnTime" value="08:00" class="mono">
+        </label>
+        <label class="f" id="psOffWrap"><span>🔌 Jam Mati PoE (OFF)</span>
+          <input type="time" id="psOffTime" value="17:00" class="mono">
+        </label>
+        <label class="f" style="flex:1.4"><span>Tipe Pengulangan Hari / Tanggal</span>
+          <select id="psRec">
+            <option value="weekly">Mingguan — Pilih Hari Bebas Custom</option>
+            <option value="daily">Setiap Hari (Senin s/d Minggu)</option>
+            <option value="monthly">Bulanan — Tiap Tanggal Tertentu (1–31)</option>
+            <option value="once">Satu Kali Saja — Pilih Tanggal Kalender</option>
+          </select>
+        </label>
+      </div>
+      <div id="psOvernightHint" style="display:none;margin:-4px 0 10px;font-size:12px;color:#67e8f9">🌙 <b>Lintas Tengah Malam:</b> Karena Jam Mati lebih awal dari Jam Nyala, switch otomatis mematikan PoE pada keesokan harinya!</div>
+
+      <div id="psWeeklyWrap" style="margin-bottom:12px">
+        <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px">
+          <span style="font-size:12.5px;color:var(--muted)">Pilih Hari (bisa pilih 1 hari atau kombinasi hari apa saja):</span>
+          <span class="chips">
+            <button type="button" class="chip" data-daypreset="sat">Sabtu Saja</button>
+            <button type="button" class="chip" data-daypreset="sun">Minggu Saja</button>
+            <button type="button" class="chip" data-daypreset="weekend">Sabtu &amp; Minggu</button>
+            <button type="button" class="chip" data-daypreset="weekday">Senin–Jumat</button>
+            <button type="button" class="chip" data-daypreset="all">Semua Hari</button>
+          </span>
+        </div>
+        <div class="day-pills" id="psDays">
+          ${DAY_LABELS.map(([d, lbl]) => `<button type="button" class="day-pill${pickedDays.has(d) ? " on" : ""}" data-day="${d}">${lbl}</button>`).join("")}
+        </div>
+      </div>
+
+      <div id="psMonthlyWrap" style="display:none;margin-bottom:12px">
+        <label class="f" style="max-width:240px"><span>Tanggal Setiap Bulan (1 – 31)</span>
+          <input type="number" id="psMonthDay" min="1" max="31" value="1" class="mono">
+        </label>
+      </div>
+
+      <div id="psOnceWrap" style="display:none;margin-bottom:12px">
+        <label class="f" style="max-width:240px"><span>Tanggal Pelaksanaan</span>
+          <input type="date" id="psOnceDate" value="${todayISO}" class="mono">
+        </label>
+      </div>
+
+      <div style="margin-top:8px">
+        <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px;margin-bottom:6px">
+          <span style="font-size:12.5px;color:var(--muted)">Pilih Port PoE (<b id="psPortCount" style="color:var(--text)">0</b> port dipilih):</span>
+          <span class="chips">
+            <button type="button" class="chip" id="psPickCopper">Semua RJ45 (${copperPorts.length})</button>
+            <button type="button" class="chip" id="psPickActivePoe">Port PoE Aktif</button>
+            <button type="button" class="chip" id="psPickEdge">Port Edge (Non-Uplink)</button>
+            <button type="button" class="chip" id="psPickClear">Bersihkan</button>
+          </span>
+        </div>
+        <div class="portpick" id="psPortsGrid" style="max-height:150px;overflow-y:auto;padding:8px;border:1px solid var(--line);border-radius:8px;background:rgba(11,17,32,.55)">
+          ${allPorts.map((p) => {
+            const fiber = isFiberPort(p);
+            const sel = pickedPorts.has(p.name);
+            const inf = infra[p.name];
+            const tip = [
+              `Port ${p.name}`,
+              p.description ? `(${p.description})` : "",
+              fiber ? "— Port SFP/Fiber (tidak menyuplai PoE)" : p.poeMw ? `— PoE ${(p.poeMw / 1000).toFixed(1)}W` : p.poeOff ? "— PoE Off" : "",
+              inf ? `— Terhubung ke ${inf}` : "",
+            ].filter(Boolean).join(" ");
+            return `<button type="button" class="pp pa${sel ? " sel" : ""}${inf ? " infra" : ""}${!p.up ? " down" : ""}" data-psport="${esc(p.name)}" ${fiber ? "disabled style=\"opacity:.28;cursor:not-allowed\"" : ""} title="${esc(tip)}">${esc(p.name)}<sup>${fiber ? "SFP" : p.poeMw ? "⚡" : p.poeOff ? "OFF" : "&nbsp;"}</sup></button>`;
+          }).join("")}
+        </div>
+        <div id="psInfraWarn" style="margin-top:8px"></div>
+      </div>
+
+      <label class="check" style="margin-top:10px"><input type="checkbox" id="psSave" ${S.saveConfig !== false ? "checked" : ""}> Save to startup config (write memory)</label>
+      <div id="pserr"></div>
+    </div>
+  </div>
+  <div class="foot">
+    <span class="grow"></span>
+    <button class="btn" data-close>Tutup</button>
+    <button class="btn primary" id="psPreviewBtn">Review CLI &amp; Simpan Jadwal</button>
+  </div>`, true);
+
+  const renderClockBox = (st, errMsg) => {
+    const box = $("#psClockBox", m);
+    if (!box) return;
+    if (errMsg) {
+      box.className = "clock-box warn";
+      box.innerHTML = `<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
+        <div><b style="color:var(--warn)">⚠️ Gagal membaca jam live switch:</b> <span class="faint">${esc(errMsg)}</span></div>
+        <button type="button" class="btn small" id="psRefreshClock">🔄 Coba Lagi</button>
+      </div>
+      <label class="check" style="margin-top:8px"><input type="checkbox" id="psSyncClock" checked> <span>Sinkronkan jam, tanggal &amp; timezone switch dengan PC ini saat menyimpan jadwal</span></label>
+      <div class="row" style="margin-top:8px;margin-bottom:0">
+        ${isCX ? `<label class="f"><span>Timezone Switch (IANA)</span><input type="text" id="psTz" class="mono" value="Asia/Jakarta"></label>` : ""}
+        <label class="f"><span>NTP Server (opsional)</span><input type="text" id="psNtp" class="mono" value="${esc((snap.security?.ntpServers || [])[0] || "")}" placeholder="contoh: pool.ntp.org"></label>
+      </div>`;
+      $("#psRefreshClock", box).onclick = checkClockNow;
+      return;
+    }
+    lastClock = st;
+    box.className = "clock-box " + (st.inSync ? "ok" : "warn");
+    const ntpInfo = st.ntpServers?.length ? `NTP: ${st.ntpServers.join(", ")}` : "Belum ada NTP server";
+    const tzBadge = st.switchTimezone ? ` (${st.switchTimezone})` : "";
+    box.innerHTML = `<div style="display:flex;align-items:flex-start;justify-content:space-between;gap:10px;flex-wrap:wrap">
+      <div>
+        <div style="font-weight:600;color:${st.inSync ? "#a8e8c8" : "#fcd34d"}">
+          ${st.inSync ? "✅ Jam, Hari &amp; Tanggal Switch Akurat (Sinkron dengan PC)" : "⚠️ Perhatian: Jam / Hari / Tanggal Switch Belum Sinkron!"}
+        </div>
+        <div style="font-size:12.5px;margin-top:4px;display:flex;flex-wrap:wrap;gap:6px 18px">
+          <span>🕒 <b>Jam Switch:</b> <span class="mono">${esc(st.switchWeekday ? st.switchWeekday + ", " : "")}${esc(st.switchTimeStr || st.raw || "?")}${esc(tzBadge)}</span></span>
+          <span>💻 <b>Jam PC Ini:</b> <span class="mono">${esc(st.pcWeekday)}, ${esc(st.pcTimeStr)} (${esc(st.pcTimezone)})</span></span>
+          <span class="faint">🌐 ${esc(ntpInfo)}</span>
+        </div>
+        ${st.warning ? `<div style="font-size:12px;color:#fde68a;margin-top:5px">${esc(st.warning)}</div>` : ""}
+      </div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap">
+        <button type="button" class="btn small" id="psRefreshClock">🔄 Cek Ulang</button>
+        <button type="button" class="btn small ${st.inSync ? "" : "primary"}" id="psSyncNowBtn">🕒 Sinkronkan Jam Sekarang</button>
+      </div>
+    </div>
+    <div style="margin-top:8px;padding-top:8px;border-top:1px solid rgba(148,163,184,.16)">
+      <label class="check"><input type="checkbox" id="psSyncClock" ${st.inSync ? "" : "checked"}> <span><b>Ikut update jam, tanggal &amp; timezone switch otomatis</b> saat menyimpan jadwal PoE di bawah</span></label>
+      <div class="row" id="psClockFields" style="margin-top:8px;margin-bottom:0;${st.inSync ? "display:none" : ""}">
+        ${isCX ? `<label class="f"><span>Timezone Switch (AOS-CX)</span><input type="text" id="psTz" class="mono" value="${esc(st.suggestedTz || "Asia/Jakarta")}" placeholder="Asia/Jakarta"></label>` : `<label class="f"><span>Timezone Offset (AOS-S)</span><input type="text" class="mono" value="UTC${st.pcOffsetMin >= 0 ? "+" : ""}${st.pcOffsetMin / 60} (${st.pcOffsetMin} menit)" disabled></label>`}
+        <label class="f"><span>NTP Server (opsional, agar jam tetap akurat ke depannya)</span><input type="text" id="psNtp" class="mono" value="${esc((st.ntpServers || [])[0] || "")}" placeholder="contoh: id.pool.ntp.org atau IP Gateway"></label>
+      </div>
+    </div>`;
+
+    $("#psRefreshClock", box).onclick = checkClockNow;
+    $("#psSyncClock", box).onchange = (e) => {
+      const cf = $("#psClockFields", box);
+      if (cf) cf.style.display = e.target.checked || !st.inSync ? "" : "none";
+    };
+    $("#psSyncNowBtn", box).onclick = async () => {
+      const req = {
+        timezone: isCX ? ($("#psTz", box)?.value.trim() || st.suggestedTz || "Asia/Jakarta") : "",
+        ntpServer: $("#psNtp", box)?.value.trim() || "",
+        save: $("#psSave", m)?.checked !== false,
+      };
+      try {
+        const cmds = await call("PreviewClockSync", sw.id, req);
+        closeModal();
+        confirmCommands(req, cmds, "ApplyClockSync", "Jam, tanggal, dan timezone switch akan disesuaikan mengikuti waktu lokal komputer ini.");
+      } catch (err) {
+        $("#pserr", m).innerHTML = `<div class="msg err">${esc(err.message)}</div>`;
+      }
+    };
+  };
+
+  async function checkClockNow() {
+    const box = $("#psClockBox", m);
+    if (box) box.innerHTML = `<span class="faint">🕒 Menghubungi switch untuk mengecek jam &amp; tanggal aktual (<code>${isCX ? "show clock" : "show time"}</code>)…</span>`;
+    try {
+      const st = await call("CheckSwitchClock", sw.id);
+      renderClockBox(st, "");
+    } catch (err) {
+      renderClockBox(null, err.message || String(err));
+    }
+  }
+  checkClockNow();
+
+  const updateFormVisibility = () => {
+    const mode = $("#psMode", m).value;
+    const rec = $("#psRec", m).value;
+    $("#psOnWrap", m).style.display = (mode === "window" || mode === "on" || mode === "cycle") ? "" : "none";
+    $("#psOffWrap", m).style.display = (mode === "window" || mode === "off") ? "" : "none";
+    $("#psOnWrap span", m).textContent = mode === "cycle" ? "🔄 Jam Restart / Power-Cycle PoE" : "⚡ Jam Nyala PoE (ON)";
+    $("#psWeeklyWrap", m).style.display = rec === "weekly" ? "" : "none";
+    $("#psMonthlyWrap", m).style.display = rec === "monthly" ? "" : "none";
+    $("#psOnceWrap", m).style.display = rec === "once" ? "" : "none";
+
+    const onV = $("#psOnTime", m).value;
+    const offV = $("#psOffTime", m).value;
+    const isOvernight = mode === "window" && onV && offV && offV < onV;
+    $("#psOvernightHint", m).style.display = isOvernight ? "" : "none";
+  };
+
+  const refreshPortUI = () => {
+    $$("#psPortsGrid [data-psport]", m).forEach((b) => b.classList.toggle("sel", pickedPorts.has(b.dataset.psport)));
+    $("#psPortCount", m).textContent = String(pickedPorts.size);
+    const risky = [...pickedPorts].filter((p) => infra[p]).sort(portLess);
+    $("#psInfraWarn", m).innerHTML = risky.length
+      ? `<div class="msg warnm">⚠️ Port <b>${esc(risky.map((p) => `${p} (${infra[p]})`).join(", "))}</b> terdeteksi terhubung ke perangkat jaringan/AP. Pastikan memang perangkat tersebut yang ingin dijadwalkan PoE-nya.</div>`
+      : "";
+  };
+
+  const refreshDaysUI = () => {
+    $$("#psDays .day-pill", m).forEach((b) => b.classList.toggle("on", pickedDays.has(+b.dataset.day)));
+  };
+
+  const loadScheduleIntoForm = (sc) => {
+    if (!sc) return;
+    editingId = sc.id;
+    $("#psFormTitle", m).textContent = `✏️ Edit Jadwal PoE: ${sc.name || sc.id}`;
+    $("#psResetEdit", m).style.display = "";
+    $("#psName", m).value = sc.name || sc.id;
+    $("#psMode", m).value = sc.actionMode || "window";
+    if (sc.onTime) $("#psOnTime", m).value = sc.onTime;
+    if (sc.offTime) $("#psOffTime", m).value = sc.offTime;
+    $("#psRec", m).value = sc.recurrence || "weekly";
+    pickedDays.clear();
+    for (const d of (sc.days && sc.days.length ? sc.days : [6])) pickedDays.add(d);
+    if (sc.monthDay) $("#psMonthDay", m).value = sc.monthDay;
+    if (sc.onceDate) $("#psOnceDate", m).value = sc.onceDate;
+    pickedPorts.clear();
+    for (const p of sc.ports || []) {
+      if (portByName[p] && !isFiberPort(portByName[p])) pickedPorts.add(p);
+    }
+    refreshDaysUI();
+    refreshPortUI();
+    updateFormVisibility();
+    $("#psName", m).focus();
+  };
+
+  $("#psResetEdit", m).onclick = () => {
+    editingId = "";
+    $("#psFormTitle", m).textContent = "➕ Buat Jadwal PoE Baru";
+    $("#psResetEdit", m).style.display = "none";
+    $("#psName", m).value = "";
+  };
+
+  $("#psMode", m).onchange = updateFormVisibility;
+  $("#psRec", m).onchange = updateFormVisibility;
+  $("#psOnTime", m).onchange = updateFormVisibility;
+  $("#psOffTime", m).onchange = updateFormVisibility;
+
+  $("#psDays", m).onclick = (e) => {
+    const b = e.target.closest(".day-pill");
+    if (!b) return;
+    const d = +b.dataset.day;
+    if (pickedDays.has(d)) pickedDays.delete(d);
+    else pickedDays.add(d);
+    refreshDaysUI();
+  };
+
+  m.addEventListener("click", async (e) => {
+    const preset = e.target.closest("[data-daypreset]");
+    if (preset) {
+      const k = preset.dataset.daypreset;
+      pickedDays.clear();
+      const map = { sat: [6], sun: [0], weekend: [0, 6], weekday: [1, 2, 3, 4, 5], all: [0, 1, 2, 3, 4, 5, 6] };
+      for (const d of map[k] || [6]) pickedDays.add(d);
+      refreshDaysUI();
+      return;
+    }
+    const pBtn = e.target.closest("[data-psport]");
+    if (pBtn && !pBtn.disabled) {
+      const pn = pBtn.dataset.psport;
+      if (pickedPorts.has(pn)) pickedPorts.delete(pn);
+      else pickedPorts.add(pn);
+      refreshPortUI();
+      return;
+    }
+    const edBtn = e.target.closest("[data-ps-edit]");
+    if (edBtn) {
+      const sc = schedules.find((x) => x.id === edBtn.dataset.psEdit);
+      loadScheduleIntoForm(sc);
+      return;
+    }
+    const tgBtn = e.target.closest("[data-ps-toggle]");
+    if (tgBtn) {
+      const disable = tgBtn.dataset.psDis === "1";
+      const req = { id: tgBtn.dataset.psToggle, disable, save: $("#psSave", m).checked };
+      try {
+        const cmds = await call("PreviewDeletePoESchedule", sw.id, req);
+        closeModal();
+        confirmCommands(req, cmds, "ApplyDeletePoESchedule", disable ? "Jadwal PoE akan dijeda sementara (tetap tersimpan di switch)." : "Jadwal PoE akan diaktifkan kembali.");
+      } catch (err) {
+        $("#pserr", m).innerHTML = `<div class="msg err">${esc(err.message)}</div>`;
+      }
+      return;
+    }
+    const delBtn = e.target.closest("[data-ps-del]");
+    if (delBtn) {
+      const req = { id: delBtn.dataset.psDel, save: $("#psSave", m).checked };
+      try {
+        const cmds = await call("PreviewDeletePoESchedule", sw.id, req);
+        closeModal();
+        confirmCommands(req, cmds, "ApplyDeletePoESchedule", "Jadwal PoE ini akan dihapus dari konfigurasi switch.");
+      } catch (err) {
+        $("#pserr", m).innerHTML = `<div class="msg err">${esc(err.message)}</div>`;
+      }
+    }
+  });
+
+  $("#psPickCopper", m).onclick = () => { copperPorts.forEach((p) => pickedPorts.add(p)); refreshPortUI(); };
+  $("#psPickActivePoe", m).onclick = () => {
+    pickedPorts.clear();
+    allPorts.filter((p) => p.poeMw > 0 && !isFiberPort(p)).forEach((p) => pickedPorts.add(p.name));
+    if (!pickedPorts.size) toast("Tidak ada port dengan beban PoE aktif yang terdeteksi saat ini");
+    refreshPortUI();
+  };
+  $("#psPickEdge", m).onclick = () => {
+    pickedPorts.clear();
+    copperPorts.filter((p) => !infra[p]).forEach((p) => pickedPorts.add(p));
+    refreshPortUI();
+  };
+  $("#psPickClear", m).onclick = () => { pickedPorts.clear(); refreshPortUI(); };
+
+  updateFormVisibility();
+  refreshPortUI();
+  if (editId) {
+    const target = schedules.find((x) => x.id === editId);
+    if (target) loadScheduleIntoForm(target);
+  }
+
+  $("#psPreviewBtn", m).onclick = async () => {
+    const name = $("#psName", m).value.trim() || "Jadwal PoE";
+    const mode = $("#psMode", m).value;
+    const rec = $("#psRec", m).value;
+    const ports = [...pickedPorts].sort(portLess);
+    if (!ports.length) {
+      $("#pserr", m).innerHTML = `<div class="msg err">Pilih minimal 1 port PoE terlebih dahulu.</div>`;
+      return;
+    }
+    if (rec === "weekly" && !pickedDays.size) {
+      $("#pserr", m).innerHTML = `<div class="msg err">Pilih minimal 1 hari untuk jadwal mingguan.</div>`;
+      return;
+    }
+    const syncClock = !!$("#psSyncClock", m)?.checked;
+    const timezone = isCX ? ($("#psTz", m)?.value.trim() || lastClock?.suggestedTz || "Asia/Jakarta") : "";
+    const ntpServer = $("#psNtp", m)?.value.trim() || "";
+    const save = $("#psSave", m).checked;
+    S.saveConfig = save;
+
+    const req = {
+      schedule: {
+        id: editingId || "",
+        name,
+        ports,
+        actionMode: mode,
+        onTime: $("#psOnTime", m).value,
+        offTime: $("#psOffTime", m).value,
+        recurrence: rec,
+        days: [...pickedDays].sort((a, b) => a - b),
+        monthDay: parseInt($("#psMonthDay", m).value, 10) || 1,
+        onceDate: $("#psOnceDate", m).value,
+        enabled: true,
+      },
+      syncClock,
+      timezone,
+      ntpServer,
+      save,
+    };
+
+    try {
+      const cmds = await call("PreviewPoESchedule", sw.id, req);
+      closeModal();
+      const noteParts = [];
+      if (syncClock) noteParts.push("🕒 Jam, tanggal &amp; timezone switch akan disinkronkan bersama jadwal ini.");
+      else if (lastClock && !lastClock.inSync) noteParts.push("⚠️ Jam switch terdeteksi belum sinkron dengan PC — pastikan jam switch sudah sesuai agar jadwal tidak meleset!");
+      noteParts.push("⏰ Jadwal PoE disimpan langsung di dalam switch dan tetap berjalan otomatis meski aplikasi ditutup.");
+      confirmCommands(req, cmds, "ApplyPoESchedule", noteParts.join("<br>"));
+    } catch (err) {
+      $("#pserr", m).innerHTML = `<div class="msg err">${esc(err.message)}</div>`;
     }
   };
 }

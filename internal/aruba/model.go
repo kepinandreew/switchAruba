@@ -172,8 +172,9 @@ type Snapshot struct {
 	PortAccess *PortAccess `json:"portAccess,omitempty"`
 	Web        bool        `json:"web,omitempty"`   // read through the switch's web interface
 	MACs       []MACEntry  `json:"macs,omitempty"`  // the switch's MAC address table
-	Stack      *Stack      `json:"stack,omitempty"` // AOS-S stacking or AOS-CX VSF, nil on a standalone switch
-	QoS        *QoSInfo    `json:"qos,omitempty"`   // QoS / Dante readiness parsed from running-config
+	Stack        *Stack        `json:"stack,omitempty"`        // AOS-S stacking or AOS-CX VSF, nil on a standalone switch
+	QoS          *QoSInfo      `json:"qos,omitempty"`          // QoS / Dante readiness parsed from running-config
+	PoESchedules []PoESchedule `json:"poeSchedules,omitempty"` // Native PoE job/schedules parsed from running-config
 }
 
 // QoSInfo summarizes QoS & Dante-relevant settings read from running-config without extra SSH calls.

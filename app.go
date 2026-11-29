@@ -750,3 +750,33 @@ func (a *App) GenerateTemplateConfig(req aruba.TemplateApplyRequest) ([]string, 
 	}
 	return aruba.BuildTemplateCommands(fam, nil, tpl, req)
 }
+
+// ---- native switch PoE scheduler & live switch clock verification ----
+
+func (a *App) CheckSwitchClock(id string) (aruba.SwitchClockStatus, error) {
+	return a.mgr.CheckSwitchClock(id)
+}
+
+func (a *App) PreviewClockSync(id string, req aruba.ClockSyncRequest) ([]string, error) {
+	return a.mgr.PreviewClockSync(id, req)
+}
+
+func (a *App) ApplyClockSync(id string, req aruba.ClockSyncRequest) (aruba.ApplyResult, error) {
+	return a.mgr.ApplyClockSync(id, req)
+}
+
+func (a *App) PreviewPoESchedule(id string, req aruba.PoEScheduleSaveRequest) ([]string, error) {
+	return a.mgr.PreviewPoESchedule(id, req)
+}
+
+func (a *App) ApplyPoESchedule(id string, req aruba.PoEScheduleSaveRequest) (aruba.ApplyResult, error) {
+	return a.mgr.ApplyPoESchedule(id, req)
+}
+
+func (a *App) PreviewDeletePoESchedule(id string, req aruba.PoEScheduleDelete) ([]string, error) {
+	return a.mgr.PreviewDeletePoESchedule(id, req)
+}
+
+func (a *App) ApplyDeletePoESchedule(id string, req aruba.PoEScheduleDelete) (aruba.ApplyResult, error) {
+	return a.mgr.ApplyDeletePoESchedule(id, req)
+}

@@ -14,7 +14,13 @@ export function AddFirmwareFiles():Promise<Array<firmware.Image>>;
 
 export function AppLock():Promise<main.LockInfo>;
 
+export function ApplyClockSync(arg1:string,arg2:aruba.ClockSyncRequest):Promise<aruba.ApplyResult>;
+
 export function ApplyDanteProfile(arg1:string,arg2:aruba.DanteProfileChange):Promise<aruba.ApplyResult>;
+
+export function ApplyDeletePoESchedule(arg1:string,arg2:aruba.PoEScheduleDelete):Promise<aruba.ApplyResult>;
+
+export function ApplyPoESchedule(arg1:string,arg2:aruba.PoEScheduleSaveRequest):Promise<aruba.ApplyResult>;
 
 export function ApplyPortAccess(arg1:string,arg2:aruba.PortAccessChange):Promise<aruba.ApplyResult>;
 
@@ -39,6 +45,8 @@ export function CancelUpgrade(arg1:string):Promise<void>;
 export function ChangeDataFolder(arg1:string,arg2:string):Promise<void>;
 
 export function CheckForUpdate():Promise<main.UpdateInfo>;
+
+export function CheckSwitchClock(arg1:string):Promise<aruba.SwitchClockStatus>;
 
 export function ClearFinishedUpgrades():Promise<void>;
 
@@ -126,7 +134,13 @@ export function Platform():Promise<string>;
 
 export function PortNameSuggestions(arg1:string):Promise<Array<aruba.PortNameSuggestion>>;
 
+export function PreviewClockSync(arg1:string,arg2:aruba.ClockSyncRequest):Promise<Array<string>>;
+
 export function PreviewDanteProfile(arg1:string,arg2:aruba.DanteProfileChange):Promise<Array<string>>;
+
+export function PreviewDeletePoESchedule(arg1:string,arg2:aruba.PoEScheduleDelete):Promise<Array<string>>;
+
+export function PreviewPoESchedule(arg1:string,arg2:aruba.PoEScheduleSaveRequest):Promise<Array<string>>;
 
 export function PreviewPortAccess(arg1:string,arg2:aruba.PortAccessChange):Promise<Array<string>>;
 

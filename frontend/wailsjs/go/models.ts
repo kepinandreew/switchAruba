@@ -106,6 +106,24 @@ export namespace aruba {
 		}
 	}
 	
+	export class ClockSyncRequest {
+	    timezone: string;
+	    offsetMin?: number;
+	    ntpServer?: string;
+	    save: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new ClockSyncRequest(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.timezone = source["timezone"];
+	        this.offsetMin = source["offsetMin"];
+	        this.ntpServer = source["ntpServer"];
+	        this.save = source["save"];
+	    }
+	}
 	export class CloudAlert {
 	    severity: string;
 	    type: string;
@@ -406,6 +424,98 @@ export namespace aruba {
 	        this.alarms = source["alarms"];
 	        this.recent = source["recent"];
 	    }
+	}
+	export class PoESchedule {
+	    id: string;
+	    name: string;
+	    ports: string[];
+	    portsLabel: string;
+	    actionMode: string;
+	    onTime: string;
+	    offTime: string;
+	    recurrence: string;
+	    days: number[];
+	    monthDay: number;
+	    onceDate: string;
+	    enabled: boolean;
+	    summary: string;
+	    managedByMs: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new PoESchedule(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.name = source["name"];
+	        this.ports = source["ports"];
+	        this.portsLabel = source["portsLabel"];
+	        this.actionMode = source["actionMode"];
+	        this.onTime = source["onTime"];
+	        this.offTime = source["offTime"];
+	        this.recurrence = source["recurrence"];
+	        this.days = source["days"];
+	        this.monthDay = source["monthDay"];
+	        this.onceDate = source["onceDate"];
+	        this.enabled = source["enabled"];
+	        this.summary = source["summary"];
+	        this.managedByMs = source["managedByMs"];
+	    }
+	}
+	export class PoEScheduleDelete {
+	    id: string;
+	    disable?: boolean;
+	    save: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new PoEScheduleDelete(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.disable = source["disable"];
+	        this.save = source["save"];
+	    }
+	}
+	export class PoEScheduleSaveRequest {
+	    schedule: PoESchedule;
+	    syncClock: boolean;
+	    timezone?: string;
+	    ntpServer?: string;
+	    save: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new PoEScheduleSaveRequest(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.schedule = this.convertValues(source["schedule"], PoESchedule);
+	        this.syncClock = source["syncClock"];
+	        this.timezone = source["timezone"];
+	        this.ntpServer = source["ntpServer"];
+	        this.save = source["save"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
 	}
 	export class Port {
 	    name: string;
@@ -1009,6 +1119,7 @@ export namespace aruba {
 	    macs?: MACEntry[];
 	    stack?: Stack;
 	    qos?: QoSInfo;
+	    poeSchedules?: PoESchedule[];
 	
 	    static createFrom(source: any = {}) {
 	        return new Snapshot(source);
@@ -1039,6 +1150,7 @@ export namespace aruba {
 	        this.macs = this.convertValues(source["macs"], MACEntry);
 	        this.stack = this.convertValues(source["stack"], Stack);
 	        this.qos = this.convertValues(source["qos"], QoSInfo);
+	        this.poeSchedules = this.convertValues(source["poeSchedules"], PoESchedule);
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
@@ -1061,6 +1173,44 @@ export namespace aruba {
 	}
 	
 	
+	export class SwitchClockStatus {
+	    raw: string;
+	    switchTimeStr: string;
+	    switchWeekday: string;
+	    switchTimezone: string;
+	    pcTimeStr: string;
+	    pcWeekday: string;
+	    pcTimezone: string;
+	    pcOffsetMin: number;
+	    suggestedTz: string;
+	    driftSeconds: number;
+	    inSync: boolean;
+	    parsed: boolean;
+	    ntpServers?: string[];
+	    warning?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new SwitchClockStatus(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.raw = source["raw"];
+	        this.switchTimeStr = source["switchTimeStr"];
+	        this.switchWeekday = source["switchWeekday"];
+	        this.switchTimezone = source["switchTimezone"];
+	        this.pcTimeStr = source["pcTimeStr"];
+	        this.pcWeekday = source["pcWeekday"];
+	        this.pcTimezone = source["pcTimezone"];
+	        this.pcOffsetMin = source["pcOffsetMin"];
+	        this.suggestedTz = source["suggestedTz"];
+	        this.driftSeconds = source["driftSeconds"];
+	        this.inSync = source["inSync"];
+	        this.parsed = source["parsed"];
+	        this.ntpServers = source["ntpServers"];
+	        this.warning = source["warning"];
+	    }
+	}
 	export class TemplatePort {
 	    name: string;
 	    description?: string;
