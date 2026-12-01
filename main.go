@@ -21,7 +21,7 @@ import (
 var assets embed.FS
 
 // Version is set at build time with -ldflags "-X main.Version=..."
-var Version = "1.0.34"
+var Version = "1.0.35"
 
 func main() {
 	app := NewApp()

@@ -104,6 +104,7 @@ func (m *Manager) loadSaved(sws []store.Switch) {
 		m.mu.Lock()
 		if ok && m.snaps[sw.ID] == nil {
 			snap := s
+			aruba.EnrichCachedVLANs(&snap)
 			m.snaps[sw.ID] = &snap
 			if st := m.status[sw.ID]; st != nil && st.LastCollect.IsZero() {
 				st.LastCollect = s.CollectedAt

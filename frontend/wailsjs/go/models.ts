@@ -1069,13 +1069,17 @@ export namespace aruba {
 	export class VLAN {
 	    id: number;
 	    name: string;
+	    description?: string;
 	    status: string;
 	    tagged: string[];
 	    untagged: string[];
 	    ip: string;
 	    igmpSnooping?: boolean;
 	    igmpQuerier?: boolean;
+	    igmpQuerierL2?: boolean;
 	    igmpKnown?: boolean;
+	    igmpStaticGroups?: string[];
+	    igmpStaticL2?: boolean;
 	
 	    static createFrom(source: any = {}) {
 	        return new VLAN(source);
@@ -1085,13 +1089,17 @@ export namespace aruba {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.id = source["id"];
 	        this.name = source["name"];
+	        this.description = source["description"];
 	        this.status = source["status"];
 	        this.tagged = source["tagged"];
 	        this.untagged = source["untagged"];
 	        this.ip = source["ip"];
 	        this.igmpSnooping = source["igmpSnooping"];
 	        this.igmpQuerier = source["igmpQuerier"];
+	        this.igmpQuerierL2 = source["igmpQuerierL2"];
 	        this.igmpKnown = source["igmpKnown"];
+	        this.igmpStaticGroups = source["igmpStaticGroups"];
+	        this.igmpStaticL2 = source["igmpStaticL2"];
 	    }
 	}
 	export class Snapshot {
@@ -1362,6 +1370,7 @@ export namespace aruba {
 	    removePorts: string[];
 	    igmpSnooping?: boolean;
 	    igmpQuerier?: boolean;
+	    removeStaticGroups?: string[];
 	    save: boolean;
 	
 	    static createFrom(source: any = {}) {
@@ -1378,6 +1387,7 @@ export namespace aruba {
 	        this.removePorts = source["removePorts"];
 	        this.igmpSnooping = source["igmpSnooping"];
 	        this.igmpQuerier = source["igmpQuerier"];
+	        this.removeStaticGroups = source["removeStaticGroups"];
 	        this.save = source["save"];
 	    }
 	}

@@ -301,16 +301,24 @@ func evaluate(sw store.Switch, st *Status, snap *aruba.Snapshot, set store.Setti
 		}
 	}
 	for _, v := range snap.VLANs {
+		if len(v.IGMPStaticGroups) > 0 {
+			rmHint := fmt.Sprintf("vlan %d → no ip igmp static-group <addr>", v.ID)
+			if snap.Family == aruba.FamilyAOSCX && !v.IGMPStaticL2 {
+				rmHint = fmt.Sprintf("interface vlan %d → no ip igmp static-group <addr>", v.ID)
+			}
+			add(Warning, "Multicast", fmt.Sprintf("IGMP static-group configured on %s: %s", vlanLabel(v), strings.Join(v.IGMPStaticGroups, ", ")),
+				"Static multicast group joins force this switch to continuously pull/forward that stream even when no active receiver is listening. Keep only if required by a specific discovery/audio device, or remove in Edit VLAN / NDI Multicast Profile ("+rmHint+").")
+		}
 		if !v.IGMPConfigKnown || (len(v.Untagged)+len(v.Tagged) == 0) || !isMulticastPriorityVLAN(v, dscpPorts) {
 			continue
 		}
 		if !v.IGMPSnooping {
-			fix := fmt.Sprintf("Enable in Edit VLAN → IGMP Snooping, or CLI: vlan %d → ip igmp", v.ID)
+			fix := fmt.Sprintf("Use NDI Multicast Profile or Edit VLAN → IGMP Snooping (CLI: vlan %d → ip igmp + no ip igmp querier)", v.ID)
 			if snap.Family == aruba.FamilyAOSCX {
-				fix = fmt.Sprintf("Enable in Edit VLAN → IGMP Snooping, or CLI: vlan %d → ip igmp snooping enable", v.ID)
+				fix = fmt.Sprintf("Use NDI Multicast Profile or Edit VLAN → IGMP Snooping (CLI: vlan %d → ip igmp snooping enable)", v.ID)
 			}
 			add(Warning, "Multicast", fmt.Sprintf("IGMP snooping disabled on %s", vlanLabel(v)),
-				"Multicast traffic (such as DANTE/audio) can flood all ports and add switch CPU load. "+fix)
+				"High-bitrate multicast streams (such as NDI video or Dante audio) will flood every port on this VLAN and burden switch links. "+fix)
 		}
 	}
 
@@ -486,16 +494,19 @@ func networkIssues(snaps map[string]*aruba.Snapshot, names map[string]string, to
 		})
 	}
 
-	// Verify that each L2 domain with IGMP snooping active on a multicast/audio VLAN
-	// also has at least one IGMP querier configured (or note when none is present).
+	// Verify IGMP querier hygiene per L2 domain & VLAN:
+	// 1) Warn if MORE THAN ONE switch acts as IGMP Querier on the same VLAN in one L2 domain.
+	// 2) Note when a priority multicast/audio/NDI VLAN has IGMP snooping on ≥1 switch but 0 queriers.
 	type mcastKey struct {
 		dom string
 		vid int
 	}
 	type mcastAgg struct {
-		label      string
-		snoopIDs   []string
-		hasQuerier bool
+		label        string
+		priority     bool
+		snoopIDs     []string
+		querierIDs   []string
+		querierNames []string
 	}
 	mcastDomains := map[mcastKey]*mcastAgg{}
 	for id, s := range snaps {
@@ -509,26 +520,48 @@ func networkIssues(snaps map[string]*aruba.Snapshot, names map[string]string, to
 			}
 		}
 		dom := find(id)
+		swName := names[id]
+		if swName == "" {
+			swName = id
+		}
 		for _, v := range s.VLANs {
-			if !v.IGMPConfigKnown || !v.IGMPSnooping || !isMulticastPriorityVLAN(v, dscpPorts) {
+			if !v.IGMPConfigKnown || (!v.IGMPSnooping && !v.IGMPQuerier) {
 				continue
 			}
+			prio := isMulticastPriorityVLAN(v, dscpPorts)
 			k := mcastKey{dom: dom, vid: v.ID}
 			ag := mcastDomains[k]
 			if ag == nil {
 				ag = &mcastAgg{label: vlanLabel(v)}
 				mcastDomains[k] = ag
-			} else if len(v.Name) > 0 && ag.label == fmt.Sprintf("VLAN %d", v.ID) {
+			} else if (v.Name != "" || v.Description != "") && ag.label == fmt.Sprintf("VLAN %d", v.ID) {
 				ag.label = vlanLabel(v)
 			}
-			ag.snoopIDs = append(ag.snoopIDs, id)
+			if prio {
+				ag.priority = true
+			}
+			if v.IGMPSnooping {
+				ag.snoopIDs = append(ag.snoopIDs, id)
+			}
 			if v.IGMPQuerier {
-				ag.hasQuerier = true
+				ag.querierIDs = append(ag.querierIDs, id)
+				ag.querierNames = append(ag.querierNames, swName)
 			}
 		}
 	}
 	for _, ag := range mcastDomains {
-		if ag.hasQuerier || len(ag.snoopIDs) == 0 {
+		if len(ag.querierIDs) > 1 {
+			sort.Strings(ag.querierIDs)
+			sort.Strings(ag.querierNames)
+			out = append(out, Issue{
+				SwitchIDs: ag.querierIDs,
+				Severity:  Warning, Category: "Multicast", SwitchName: "Network",
+				Title:  fmt.Sprintf("Multiple IGMP queriers (%d) configured on %s", len(ag.querierIDs), ag.label),
+				Detail: "Switches acting as IGMP querier on this VLAN: " + strings.Join(ag.querierNames, ", ") + ". Keep IGMP querier enabled on ONLY ONE core switch per VLAN and disable querier on edge switches (use NDI Multicast Profile) to prevent multicast routing/election flaps.",
+			})
+			continue
+		}
+		if !ag.priority || len(ag.querierIDs) > 0 || len(ag.snoopIDs) == 0 {
 			continue
 		}
 		sort.Strings(ag.snoopIDs)
@@ -536,7 +569,7 @@ func networkIssues(snaps map[string]*aruba.Snapshot, names map[string]string, to
 			SwitchIDs: ag.snoopIDs,
 			Severity:  Info, Category: "Multicast", SwitchName: "Network",
 			Title:  fmt.Sprintf("No IGMP querier configured on %s", ag.label),
-			Detail: "IGMP snooping is enabled on one or more switches, but none acts as IGMP querier in running-config. Unless an external router serves as querier, enable IGMP querier on one core switch for reliable DANTE/multicast.",
+			Detail: "IGMP snooping is enabled on one or more switches, but none acts as IGMP querier in running-config. Unless an external router serves as querier, enable IGMP querier on one core switch for reliable NDI/Dante multicast.",
 		})
 	}
 
@@ -641,6 +674,16 @@ func vlansOnUplinkPort(snap *aruba.Snapshot, portName string) map[int]bool {
 }
 
 func vlanLabel(v aruba.VLAN) string {
+	defName := fmt.Sprintf("VLAN%d", v.ID)
+	if v.Name != "" && !strings.EqualFold(v.Name, defName) {
+		if v.Description != "" && !strings.EqualFold(v.Description, v.Name) {
+			return fmt.Sprintf("VLAN %d (%s · %s)", v.ID, v.Name, v.Description)
+		}
+		return fmt.Sprintf("VLAN %d (%s)", v.ID, v.Name)
+	}
+	if v.Description != "" {
+		return fmt.Sprintf("VLAN %d (%s)", v.ID, v.Description)
+	}
 	if v.Name != "" {
 		return fmt.Sprintf("VLAN %d (%s)", v.ID, v.Name)
 	}
@@ -648,7 +691,7 @@ func vlanLabel(v aruba.VLAN) string {
 }
 
 func isAudioDanteVLAN(v aruba.VLAN) bool {
-	low := strings.ToLower(v.Name)
+	low := strings.ToLower(strings.TrimSpace(v.Name + " " + v.Description))
 	if low == "" {
 		return false
 	}
@@ -666,11 +709,11 @@ func isMulticastPriorityVLAN(v aruba.VLAN, dscpPorts map[string]bool) bool {
 			return true
 		}
 	}
-	low := strings.ToLower(v.Name)
+	low := strings.ToLower(strings.TrimSpace(v.Name + " " + v.Description))
 	if low == "" {
 		return false
 	}
-	for _, sub := range []string{"sound", "dante", "audio", "aes67", "multicast", "iptv", "stream"} {
+	for _, sub := range []string{"sound", "dante", "audio", "aes67", "multicast", "multimedia", "broadcast", "camera", "iptv", "stream"} {
 		if strings.Contains(low, sub) {
 			return true
 		}
@@ -679,7 +722,7 @@ func isMulticastPriorityVLAN(v aruba.VLAN, dscpPorts map[string]bool) bool {
 		return !((r >= 'a' && r <= 'z') || (r >= '0' && r <= '9'))
 	}) {
 		switch tok {
-		case "ndi", "video", "voice", "voip", "av", "proav", "mcast":
+		case "ndi", "video", "voice", "voip", "av", "proav", "mcast", "cam", "sdi":
 			return true
 		}
 	}

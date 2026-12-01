@@ -1611,26 +1611,47 @@ function compress(ports) {
   return parts.concat(other).join(", ");
 }
 
-function isAudioVLANName(name) {
-  return /\b(dante|sound|audio|aes67|avb|mcast|multicast|shure|qsys|video|ndi)\b|dante|sound|audio/i.test(name || "");
+function isAudioVLANName(nameOrVlan) {
+  const s = typeof nameOrVlan === "object" && nameOrVlan !== null
+    ? `${nameOrVlan.name || ""} ${nameOrVlan.description || ""}`
+    : String(nameOrVlan || "");
+  return /\b(dante|sound|audio|aes67|avb|mcast|multicast|multimedia|broadcast|camera|cam|sdi|iptv|stream|shure|qsys|video|ndi)\b|dante|sound|audio|multimedia|ndi|video/i.test(s);
+}
+function isNDIVLAN(nameOrVlan) {
+  const s = typeof nameOrVlan === "object" && nameOrVlan !== null
+    ? `${nameOrVlan.name || ""} ${nameOrVlan.description || ""}`
+    : String(nameOrVlan || "");
+  return /\b(ndi|multimedia|video|broadcast|camera|cam|sdi|iptv|stream|mcast|multicast)\b|multimedia|ndi|video/i.test(s);
+}
+function vlanNameLabel(v) {
+  if (!v) return "";
+  const nm = v.name || "";
+  const desc = v.description || "";
+  if (desc && (!nm || nm.toLowerCase() === "vlan" + v.id)) return nm ? `${nm} (${desc})` : desc;
+  if (desc && desc.toLowerCase() !== nm.toLowerCase()) return `${nm} · ${desc}`;
+  return nm;
 }
 function igmpBadge(v, snap) {
   if (!v || !v.igmpKnown || snap?.family === "instant-on") return `<span class="faint">—</span>`;
-  if (v.igmpSnooping && v.igmpQuerier) return `<span class="sev okchip" title="IGMP Snooping and IGMP Querier are both enabled">IGMP + Querier</span>`;
-  if (v.igmpSnooping) return `<span class="sev info" title="IGMP Snooping is enabled">IGMP On</span>`;
-  if (v.igmpQuerier) return `<span class="sev warning" title="IGMP Querier is enabled without IGMP Snooping">Querier only</span>`;
+  const stGroups = v.igmpStaticGroups || [];
+  const stBadge = stGroups.length
+    ? ` <span class="sev warning" title="Static IGMP group memaksa stream terus mengalir ke port ini walau tanpa receiver: ${esc(stGroups.join(", "))}">📌 static: ${esc(stGroups.join(", "))}</span>`
+    : "";
+  if (v.igmpSnooping && v.igmpQuerier) return `<span class="sev okchip" title="IGMP Snooping and IGMP Querier are both enabled">IGMP + Querier</span>${stBadge}`;
+  if (v.igmpSnooping) return `<span class="sev info" title="IGMP Snooping is enabled">IGMP On</span>${stBadge}`;
+  if (v.igmpQuerier) return `<span class="sev warning" title="IGMP Querier is enabled without IGMP Snooping">Querier only</span>${stBadge}`;
   const hasPorts = (v.untagged?.length || 0) + (v.tagged?.length || 0) > 0;
-  if (v.id !== 1 && hasPorts && isAudioVLANName(v.name)) {
-    return `<span class="sev warning" title="Audio/multicast VLAN has IGMP Snooping off — multicast may flood all ports">IGMP Off</span>`;
+  if (v.id !== 1 && hasPorts && isAudioVLANName(v)) {
+    return `<span class="sev warning" title="NDI/Audio/Multicast VLAN has IGMP Snooping off — multicast streams will flood all ports!">IGMP Off</span>${stBadge}`;
   }
-  return `<span class="faint" style="font-size:12px" title="IGMP Snooping is off">Off</span>`;
+  return `<span class="faint" style="font-size:12px" title="IGMP Snooping is off">Off</span>${stBadge}`;
 }
 function tabVLANs(d, snap) {
   const v = snap.vlans || [];
   const canEdit = snap.family !== "instant-on";
-  return `<section class="panel"><h2>VLANs<span class="grow"></span>${canEdit ? `<button class="btn small" onclick="openDanteProfileModal()" title="Apply Aruba Dante AV Profile (QoS DSCP, Strict Priority, IGMP, EEE)">🎵 Dante AV Profile</button> <button class="btn small primary" onclick="openVLANEditor()">${ICON.plus}New VLAN</button>` : `<span class="faint" style="font-weight:400;font-size:13px">Instant On VLANs are changed ${d.web ? "on the switch's web page" : "in the Instant On app or portal"}</span>`}</h2>
+  return `<section class="panel"><h2>VLANs<span class="grow"></span>${canEdit ? `<button class="btn small" onclick="openNDIMulticastModal()" title="Optimalkan IGMP Snooping, 1 Core Querier &amp; bersihkan static-group untuk NDI / Multimedia di seluruh switch">🎬 NDI Multicast Profile</button> <button class="btn small" onclick="openDanteProfileModal()" title="Apply Aruba Dante AV Profile (QoS DSCP, Strict Priority, IGMP, EEE)">🎵 Dante AV Profile</button> <button class="btn small primary" onclick="openVLANEditor()">${ICON.plus}New VLAN</button>` : `<span class="faint" style="font-weight:400;font-size:13px">Instant On VLANs are changed ${d.web ? "on the switch's web page" : "in the Instant On app or portal"}</span>`}</h2>
     ${v.length ? `<table><thead><tr><th class="num">ID</th><th>Name</th><th>IP address</th><th>Untagged</th><th>Tagged</th><th>Multicast</th><th></th></tr></thead><tbody>
-    ${v.map((x) => `<tr${canEdit ? ` class="click" title="Double-click to edit" ondblclick="clearTimeout(S.clk);openVLANEditor(${x.id})"` : ""}><td class="num mono">${x.id}</td><td class="pname" title="Click to copy" onclick="if(this.textContent)delayCopy(this.textContent)">${esc(x.name)}</td><td class="mono">${esc(x.ip)}</td><td class="mono">${esc(compress(x.untagged))}</td><td class="mono">${esc(compress(x.tagged))}</td><td style="white-space:nowrap">${igmpBadge(x, snap)}</td>
+    ${v.map((x) => `<tr${canEdit ? ` class="click" title="Double-click to edit" ondblclick="clearTimeout(S.clk);openVLANEditor(${x.id})"` : ""}><td class="num mono">${x.id}</td><td class="pname" title="Click to copy" onclick="if(this.textContent)delayCopy(this.textContent)">${esc(vlanNameLabel(x))}</td><td class="mono">${esc(x.ip)}</td><td class="mono">${esc(compress(x.untagged))}</td><td class="mono">${esc(compress(x.tagged))}</td><td style="white-space:nowrap">${igmpBadge(x, snap)}</td>
       <td style="white-space:nowrap;text-align:right">${canEdit ? `<button class="btn small" onclick="openVLANEditor(${x.id})">Edit</button> ${x.id !== 1 ? `<button class="btn small danger" onclick="deleteVLAN(${x.id})">Delete</button>` : ""}` : ""}</td></tr>`).join("")}
     </tbody></table>` : `<div class="empty">No VLANs found in the configuration.</div>`}</section>`;
 }
@@ -1935,9 +1956,15 @@ function openVLANEditor(id) {
     <div class="legend"><span><i style="background:var(--up)"></i>Untagged (access)</span><span><i style="background:var(--info)"></i>Tagged (trunk)</span></div>
     <div class="portpick" id="pp">${order.map((p) => `<button type="button" class="pp ${state[p]}" data-p="${esc(p)}">${esc(p)}${state[p] ? `<sup>${state[p]}</sup>` : ""}</button>`).join("")}</div>
     <div class="row" style="margin-top:12px;gap:18px;flex-wrap:wrap;align-items:center">
-      <label class="check"><input type="checkbox" id="vigmp" ${origIgmp ? "checked" : ""}> Enable IGMP Snooping <span class="faint">(Dante / multicast)</span></label>
-      <label class="check"><input type="checkbox" id="vqry" ${origQry ? "checked" : ""}> Enable IGMP Querier <span class="faint">(set on 1 core switch per VLAN)</span></label>
+      <label class="check"><input type="checkbox" id="vigmp" ${origIgmp ? "checked" : ""}> Enable IGMP Snooping <span class="faint">(NDI / Dante / multicast)</span></label>
+      <label class="check"><input type="checkbox" id="vqry" ${origQry ? "checked" : ""}> Enable IGMP Querier <span class="faint">(set on ONLY 1 core switch per VLAN)</span></label>
     </div>
+    ${(existing?.igmpStaticGroups || []).length ? `<div class="msg warnm" style="margin-top:10px">
+      <div><b>📌 Static IGMP Group aktif di VLAN ini:</b> <span class="faint">(centang bila ingin menghapus agar grup multicast tidak dipaksa mengalir terus tanpa receiver)</span></div>
+      <div style="display:flex;flex-wrap:wrap;gap:12px;margin-top:6px">
+        ${existing.igmpStaticGroups.map((g) => `<label class="check"><input type="checkbox" data-rm-static="${esc(g)}"> Hapus <code>ip igmp static-group ${esc(g)}</code></label>`).join("")}
+      </div>
+    </div>` : ""}
     <div style="height:10px"></div><label class="check"><input type="checkbox" id="vsave" ${S.saveMem === false ? "" : "checked"} data-savemem> Save to startup config (write memory)</label>
     <div id="verr"></div></div>
     <div class="foot"><span class="grow"></span><button class="btn" data-close>Cancel</button><button class="btn primary" id="vprev">Review changes</button></div>`, true);
@@ -1968,7 +1995,9 @@ function openVLANEditor(id) {
       if (igmpNow) ch.igmpSnooping = true;
       if (qryNow) ch.igmpQuerier = true;
     }
-    if (existing && !ch.name && !ch.addUntagged.length && !ch.addTagged.length && !ch.removePorts.length && ch.igmpSnooping === undefined && ch.igmpQuerier === undefined) {
+    const rmStatic = $$("[data-rm-static]:checked", m).map((el) => el.dataset.rmStatic);
+    if (rmStatic.length) ch.removeStaticGroups = rmStatic;
+    if (existing && !ch.name && !ch.addUntagged.length && !ch.addTagged.length && !ch.removePorts.length && ch.igmpSnooping === undefined && ch.igmpQuerier === undefined && !rmStatic.length) {
       $("#verr", m).innerHTML = `<div class="msg err">Nothing changed.</div>`;
       return;
     }
@@ -4331,27 +4360,49 @@ async function renderVLANs(soft) {
   const ids = [...new Set(data.flatMap((s) => s.vlans.map((v) => v.id)))].sort((a, b) => a - b);
   const rows = ids.map((id) => {
     const { common, names } = commonName(data, id);
+    const descs = [...new Set(data.map((s) => s.vlans.find((x) => x.id === id)?.description || "").filter(Boolean))];
+    const descHint = descs.length && (!common || common.toLowerCase() === "vlan" + id || !descs.some((d) => d.toLowerCase() === common.toLowerCase())) ? descs[0] : "";
     const igKnown = data.filter((s) => s.vlans.some((x) => x.id === id && x.igmpKnown));
     const igOn = igKnown.filter((s) => s.vlans.find((x) => x.id === id)?.igmpSnooping);
     const qOn = igKnown.filter((s) => s.vlans.find((x) => x.id === id)?.igmpQuerier);
+    const staticSws = data.filter((s) => (s.vlans.find((x) => x.id === id)?.igmpStaticGroups || []).length > 0);
+    const isMcastVlan = id !== 1 && (igOn.length > 0 || qOn.length > 0 || isAudioVLANName(`${common} ${descHint}`));
     const cells = data.map((s) => {
       const v = s.vlans.find((x) => x.id === id);
       if (!v) return `<td class="faint">·</td>`;
       const n = (v.untagged?.length || 0) + (v.tagged?.length || 0);
       const diff = v.name && common && v.name !== common;
-      const igTip = v.igmpKnown ? (v.igmpSnooping ? (v.igmpQuerier ? ", IGMP+Querier" : ", IGMP On") : ", IGMP Off") : "";
-      return `<td><a class="cellv ${diff ? "diff" : "has"}" data-go="#/switch/${s.id}/vlans" title="${esc(v.name)}: ${v.untagged?.length || 0} untagged, ${v.tagged?.length || 0} tagged${diff ? " (name differs)" : ""}${igTip}">${n || "–"}</a></td>`;
+      const missingIgmpOnSwitch = isMcastVlan && n > 0 && v.igmpKnown && !v.igmpSnooping && igOn.length > 0;
+      const stNote = v.igmpStaticGroups?.length ? `, static-group: ${v.igmpStaticGroups.join(",")}` : "";
+      const igTip = v.igmpKnown ? (v.igmpSnooping ? (v.igmpQuerier ? ", IGMP+Querier" : ", IGMP On") : ", ⚠️ IGMP Off (flooding)") : "";
+      return `<td><a class="cellv ${missingIgmpOnSwitch || diff ? "diff" : "has"}" data-go="#/switch/${s.id}/vlans" title="${esc(vlanNameLabel(v))}: ${v.untagged?.length || 0} untagged, ${v.tagged?.length || 0} tagged${diff ? " (name differs)" : ""}${igTip}${esc(stNote)}">${n || "–"}</a></td>`;
     }).join("");
     const mism = Object.keys(names).length > 1;
     let igTag = "";
-    if (igOn.length > 0 && qOn.length > 0) igTag = ` <span class="sev okchip" title="IGMP Snooping on ${igOn.length}/${igKnown.length} switches; Querier on ${qOn.length}">IGMP ${igOn.length}/${igKnown.length} · Q</span>`;
-    else if (igOn.length > 0) igTag = ` <span class="sev info" title="IGMP Snooping on ${igOn.length}/${igKnown.length} switches (no Querier detected)">IGMP ${igOn.length}/${igKnown.length}</span>`;
-    else if (igKnown.length > 0 && id !== 1 && isAudioVLANName(common)) igTag = ` <span class="sev warning" title="Audio/multicast VLAN has IGMP Snooping off on all ${igKnown.length} switches">IGMP Off</span>`;
+    if (igOn.length > 0 || qOn.length > 0) {
+      const partial = igOn.length < igKnown.length;
+      const dupQ = qOn.length > 1;
+      const cls = (partial || dupQ || qOn.length === 0) ? (partial || dupQ ? "warning" : "info") : "okchip";
+      const qTxt = qOn.length > 1 ? ` · ⚠ ${qOn.length}Q` : qOn.length === 1 ? " · Q" : "";
+      const tip = [
+        `IGMP Snooping aktif di ${igOn.length} dari ${igKnown.length} switch`,
+        partial ? `(${igKnown.length - igOn.length} switch masih IGMP Off — klik untuk optimasi NDI/Multicast!)` : "",
+        dupQ ? `⚠️ Ada ${qOn.length} IGMP Querier sekaligus (${qOn.map((s) => s.name).join(", ")}) — sebaiknya hanya 1 Core!` : qOn.length === 1 ? `Querier: ${qOn[0].name}` : "Belum ada IGMP Querier",
+      ].filter(Boolean).join(" · ");
+      igTag = ` <span class="sev ${cls}" style="cursor:pointer" onclick="openNDIMulticastModal(${id})" title="${esc(tip)}">IGMP ${igOn.length}/${igKnown.length}${qTxt}</span>`;
+    } else if (igKnown.length > 0 && id !== 1 && isAudioVLANName(`${common} ${descHint}`)) {
+      igTag = ` <span class="sev warning" style="cursor:pointer" onclick="openNDIMulticastModal(${id})" title="NDI/Audio/Multicast VLAN has IGMP Snooping off on all ${igKnown.length} switches — click to configure">IGMP Off</span>`;
+    }
+    if (staticSws.length > 0) {
+      const stTip = staticSws.map((s) => `${s.name}: ${(s.vlans.find((x) => x.id === id)?.igmpStaticGroups || []).join(", ")}`).join(" | ");
+      igTag += ` <span class="sev warning" style="cursor:pointer" onclick="openNDIMulticastModal(${id})" title="Static IGMP group aktif (${esc(stTip)}) — klik untuk periksa">📌 static-group</span>`;
+    }
     const del = id !== 1 && data.some((s) => s.editable && s.vlans.some((x) => x.id === id));
-    const edit = canEdit ? `<td style="text-align:right;white-space:nowrap"><button class="btn small" onclick="openNetVLAN(${id})">Edit</button>${del ? ` <button class="btn small danger" onclick="openNetVLANDelete(${id})">Delete</button>` : ""}</td>` : "";
-    return `<tr><td><span class="mono">${id}</span> ${esc(common)}${mism ? ` <span class="sev warning" title="${esc(Object.keys(names).join(", "))}">names differ</span>` : ""}${igTag}</td>${cells}${edit}</tr>`;
+    const edit = canEdit ? `<td style="text-align:right;white-space:nowrap">${isMcastVlan || staticSws.length ? `<button class="btn small" onclick="openNDIMulticastModal(${id})" title="Optimalkan IGMP Snooping &amp; Querier pada VLAN ${id}">🎬 NDI</button> ` : ""}<button class="btn small" onclick="openNetVLAN(${id})">Edit</button>${del ? ` <button class="btn small danger" onclick="openNetVLANDelete(${id})">Delete</button>` : ""}</td>` : "";
+    return `<tr><td><span class="mono">${id}</span> ${esc(common)}${descHint ? ` <span class="faint">(${esc(descHint)})</span>` : ""}${mism ? ` <span class="sev warning" title="${esc(Object.keys(names).join(", "))}">names differ</span>` : ""}${igTag}</td>${cells}${edit}</tr>`;
   });
   $("#main").innerHTML = `<div class="page"><div class="head"><h1>VLANs</h1>${siteSub()}<span class="sub">${ids.length} across ${plural(data.length, "switch").replace("switchs", "switches")}</span><span class="grow"></span>
+      ${canEdit ? `<button class="btn" onclick="openNDIMulticastModal()" title="Optimalkan IGMP Snooping, 1 Core Querier &amp; bersihkan static-group untuk NDI / Multimedia di semua switch">🎬 NDI Multicast Profile</button>` : ""}
       <button class="btn" onclick="exportVLANMatrixCSV()" title="Export VLAN matrix to CSV">${ICON.download}Export CSV</button>
       ${canEdit ? `<button class="btn primary" onclick="openNetVLAN()">${ICON.plus}New VLAN</button>` : ""}</div>
     <p class="muted" style="margin-top:-6px">Each cell shows how many ports carry the VLAN on that switch. Click one to edit it there${canEdit ? ", or use Edit to change the VLAN on every switch at once" : ""}.</p>
@@ -4450,6 +4501,9 @@ function netVLANLabel(s, ch) {
     if (ch.name) parts.push("rename");
     if (ch.igmpSnooping === true) parts.push("IGMP on");
     if (ch.igmpSnooping === false) parts.push("IGMP off");
+    if (ch.igmpQuerier === true) parts.push("Querier on");
+    if (ch.igmpQuerier === false) parts.push("Querier off");
+    if (ch.removeStaticGroups?.length) parts.push(`-static (${ch.removeStaticGroups.length})`);
     return `<span class="sev info">${esc(parts.join(" + ") || "update")}</span>`;
   }
   const v = s.vlans.find((x) => x.id === ch.id);
@@ -4612,6 +4666,317 @@ function netVLANReview(id, items) {
     const c = $("[data-close]", m);
     c.disabled = false;
     c.textContent = "Close";
+  };
+}
+
+// ---------- NDI & Multicast Fleet Optimizer (1-click IGMP Snooping + Single Core Querier + Static-Group Check) ----------
+async function openNDIMulticastModal(preselectVid) {
+  let data = [];
+  try {
+    data = siteOnly(await call("VLANOverview"));
+  } catch (e) {
+    toast(e.message, true);
+    return;
+  }
+  data.forEach((s) => { s.vlans = s.vlans || []; });
+  S.vlanData = data;
+  if (!data.length) {
+    toast("Belum ada data VLAN dari switch yang terkumpul", true);
+    return;
+  }
+
+  const allIds = [...new Set(data.flatMap((s) => s.vlans.map((v) => v.id)))].filter((id) => id !== 1).sort((a, b) => a - b);
+  if (!allIds.length) {
+    toast("Belum ada VLAN selain VLAN 1 yang terdeteksi", true);
+    return;
+  }
+
+  const vlanMeta = (vid) => {
+    const { common } = commonName(data, vid);
+    const descs = [...new Set(data.map((s) => s.vlans.find((x) => x.id === vid)?.description || "").filter(Boolean))];
+    const desc = descs[0] || "";
+    const carriers = data.filter((s) => s.vlans.some((x) => x.id === vid));
+    const igKnown = carriers.filter((s) => s.vlans.find((x) => x.id === vid)?.igmpKnown);
+    const igOn = igKnown.filter((s) => s.vlans.find((x) => x.id === vid)?.igmpSnooping);
+    const queriers = igKnown.filter((s) => s.vlans.find((x) => x.id === vid)?.igmpQuerier);
+    const statics = [];
+    for (const s of carriers) {
+      const v = s.vlans.find((x) => x.id === vid);
+      for (const g of v?.igmpStaticGroups || []) statics.push({ swId: s.id, swName: s.name, group: g });
+    }
+    const labelText = `${common || ""}${desc && desc.toLowerCase() !== (common || "").toLowerCase() ? (common ? " · " + desc : desc) : ""}`;
+    const ndiMatch = isNDIVLAN(labelText);
+    const audioMatch = isAudioVLANName(labelText);
+    const score = (ndiMatch ? 100 : 0) + (audioMatch ? 50 : 0) + (igOn.length > 0 && igOn.length < igKnown.length ? 40 : 0) + (queriers.length > 1 ? 30 : 0) + (statics.length ? 20 : 0);
+    return { vid, common, desc, labelText, carriers, igKnown, igOn, queriers, statics, score };
+  };
+
+  const metas = allIds.map(vlanMeta);
+  const sortedMetas = [...metas].sort((a, b) => b.score - a.score || a.vid - b.vid);
+  let activeVid = preselectVid && allIds.includes(preselectVid) ? preselectVid : sortedMetas[0].vid;
+  const pickSw = {};
+
+  const defaultCoreFor = (meta) => {
+    // Prefer an existing querier that also has an SVI IP address (like Core 8360), else first existing querier, else "__keep"
+    const qWithIP = meta.queriers.find((s) => s.vlans.find((x) => x.id === meta.vid)?.ip);
+    if (qWithIP) return qWithIP.id;
+    if (meta.queriers.length === 1) return meta.queriers[0].id;
+    if (meta.queriers.length > 1) return meta.queriers[0].id;
+    const anyWithIP = meta.carriers.find((s) => s.editable && s.vlans.find((x) => x.id === meta.vid)?.ip);
+    return anyWithIP ? anyWithIP.id : "__keep";
+  };
+
+  const m = modal(`<h2>🎬 NDI &amp; Pro-AV Multicast Profile${S.site ? ` — ${esc(siteLabel())}` : ""}</h2><div class="body">
+    ${sitesNote(data.map((s) => s.id))}
+    <p class="muted" style="margin-top:0;font-size:12.8px">Cegah stream video <b>NDI (239.255.x.x)</b> &amp; audio multicast membanjiri semua port switch: aktifkan <b>IGMP Snooping</b> di seluruh switch yang membawa VLAN tersebut, pastikan hanya ada <b>1 Core Switch sebagai IGMP Querier</b>, dan periksa <code>ip igmp static-group</code>.</p>
+
+    <div class="row" style="align-items:flex-end">
+      <label class="f" style="flex:1.3"><span>1. Pilih VLAN NDI / Multimedia / Multicast</span>
+        <select id="ndiVid">
+          ${sortedMetas.map((mt) => {
+            const st = mt.igKnown.length ? ` [IGMP ${mt.igOn.length}/${mt.igKnown.length}${mt.queriers.length ? ` · ${mt.queriers.length}Q` : ""}]` : "";
+            return `<option value="${mt.vid}" ${mt.vid === activeVid ? "selected" : ""}>VLAN ${mt.vid}${mt.labelText ? " — " + esc(mt.labelText) : ""}${esc(st)}</option>`;
+          }).join("")}
+        </select>
+      </label>
+      <label class="f" style="flex:1.2"><span>2. Core Switch (IGMP Querier Tunggal)</span>
+        <select id="ndiCore"></select>
+      </label>
+    </div>
+
+    <div id="ndiSummaryBar" style="margin-bottom:12px"></div>
+
+    <div style="display:flex;flex-direction:column;gap:8px;margin-bottom:12px;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:rgba(15,23,42,.5)">
+      <label class="check"><input type="checkbox" id="ndiSingleQ" checked> <span><b>Pastikan hanya 1 IGMP Querier di VLAN ini</b> — otomatis matikan Querier di switch access lain <span class="faint">(penting untuk switch AOS-S yang menyalakan querier secara default saat <code>ip igmp</code> diaktifkan)</span></span></label>
+      <div id="ndiStaticBox" style="display:none;padding-top:6px;border-top:1px solid var(--line-soft)">
+        <label class="check"><input type="checkbox" id="ndiRmStatic"> <span id="ndiRmStaticLbl"></span></label>
+      </div>
+    </div>
+
+    <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px;margin-bottom:6px">
+      <span style="font-size:12.5px;color:var(--muted)">3. Switch yang membawa VLAN ini (<b id="ndiSelCnt" style="color:var(--text)">0</b> dipilih untuk diterapkan):</span>
+      <span class="chips">
+        <button type="button" class="chip" id="ndiPickPilot" title="Coba terapkan di 2 switch dulu untuk verifikasi aman">🧪 Pilih 2 Switch Uji Coba</button>
+        <button type="button" class="chip" id="ndiPickNeed">⚡ Pilih Semua yang Belum Optimal</button>
+        <button type="button" class="chip" id="ndiPickNone">Bersihkan</button>
+      </span>
+    </div>
+
+    <div class="fwscroll" style="max-height:40vh;border:1px solid var(--line);border-radius:8px">
+      <table><thead><tr><th style="width:28px"><input type="checkbox" id="ndiAll"></th><th>Switch</th><th>Port VLAN</th><th>Status Multicast Saat Ini</th><th>Perubahan CLI</th></tr></thead>
+      <tbody id="ndiRows"></tbody></table>
+    </div>
+
+    <label class="check" style="margin-top:12px"><input type="checkbox" id="ndiSave" ${S.saveMem === false ? "" : "checked"} data-savemem> Save to startup config (write memory)</label>
+    <div id="ndiErr"></div>
+  </div>
+  <div class="foot">
+    <span class="grow"></span>
+    <button class="btn" data-close>Cancel</button>
+    <button class="btn primary" id="ndiPrevBtn">Review CLI Changes</button>
+  </div>`, true);
+
+  const buildPlanForSwitch = (s, vid, coreId, singleQ, rmStatic, save) => {
+    if (!s.editable) return null;
+    const v = (s.vlans || []).find((x) => x.id === vid);
+    if (!v) return null;
+    const isAoss = /aos-s/i.test(s.family || "");
+    const isCore = coreId !== "__keep" && s.id === coreId;
+    const ch = { action: "update", id: vid, save };
+    let changed = false;
+
+    if (!v.igmpKnown || !v.igmpSnooping) {
+      ch.igmpSnooping = true;
+      changed = true;
+    }
+    if (isCore) {
+      if (!v.igmpQuerier) {
+        ch.igmpQuerier = true;
+        changed = true;
+      }
+    } else if (singleQ && coreId !== "__keep") {
+      // On AOS-S, enabling "ip igmp" turns querier ON unless "no ip igmp querier" is also sent!
+      if (v.igmpQuerier || (isAoss && ch.igmpSnooping === true)) {
+        ch.igmpQuerier = false;
+        changed = true;
+      }
+    } else if (singleQ && coreId === "__keep" && isAoss && ch.igmpSnooping === true && !v.igmpQuerier) {
+      ch.igmpQuerier = false;
+      changed = true;
+    }
+    if (rmStatic && v.igmpStaticGroups?.length) {
+      ch.removeStaticGroups = [...v.igmpStaticGroups];
+      changed = true;
+    }
+    return changed ? ch : null;
+  };
+
+  const populateCoreDropdown = (meta) => {
+    const sel = $("#ndiCore", m);
+    const defCore = defaultCoreFor(meta);
+    const opts = [`<option value="__keep" ${defCore === "__keep" ? "selected" : ""}>Biarkan Querier sesuai kondisi saat ini</option>`]
+      .concat(meta.carriers.filter((s) => s.editable).map((s) => {
+        const v = s.vlans.find((x) => x.id === meta.vid);
+        const badges = [
+          v?.igmpQuerier ? "Querier Aktif" : "",
+          v?.ip ? `SVI ${v.ip}` : "",
+          s.family || "",
+        ].filter(Boolean).join(" · ");
+        return `<option value="${s.id}" ${s.id === defCore ? "selected" : ""}>${esc(s.name)}${badges ? ` (${esc(badges)})` : ""}</option>`;
+      }));
+    sel.innerHTML = opts.join("");
+  };
+
+  const resetPicksToNeeded = () => {
+    const vid = +$("#ndiVid", m).value;
+    const coreId = $("#ndiCore", m).value;
+    const singleQ = $("#ndiSingleQ", m).checked;
+    const rmStatic = $("#ndiRmStatic", m)?.checked || false;
+    const save = $("#ndiSave", m).checked;
+    for (const s of data) {
+      pickSw[s.id] = !!buildPlanForSwitch(s, vid, coreId, singleQ, rmStatic, save);
+    }
+  };
+
+  const drawTable = () => {
+    const vid = +$("#ndiVid", m).value;
+    const meta = vlanMeta(vid);
+    const coreId = $("#ndiCore", m).value;
+    const singleQ = $("#ndiSingleQ", m).checked;
+    const rmStatic = $("#ndiRmStatic", m)?.checked || false;
+    const save = $("#ndiSave", m).checked;
+
+    const missingCnt = meta.igKnown.length - meta.igOn.length;
+    const dupQ = meta.queriers.length > 1;
+    const sumParts = [];
+    if (missingCnt > 0) {
+      sumParts.push(`⚠️ <b>${missingCnt} dari ${meta.igKnown.length} switch</b> belum mengaktifkan IGMP Snooping pada VLAN ${vid} (traffic NDI/multicast membanjiri semua port di switch tersebut).`);
+    } else if (meta.igKnown.length > 0) {
+      sumParts.push(`✅ Seluruh <b>${meta.igOn.length}/${meta.igKnown.length} switch</b> sudah mengaktifkan IGMP Snooping.`);
+    }
+    if (dupQ) {
+      sumParts.push(`⚠️ Terdeteksi <b>${meta.queriers.length} IGMP Querier</b> sekaligus (${esc(meta.queriers.map((x) => x.name).join(", "))}) — sebaiknya hanya 1 Core Switch!`);
+    } else if (meta.queriers.length === 1) {
+      sumParts.push(`✅ IGMP Querier tunggal aktif di <b>${esc(meta.queriers[0].name)}</b>.`);
+    } else {
+      sumParts.push(`ℹ️ Belum ada IGMP Querier terdeteksi di switch (pilih 1 Core Switch di atas agar stream NDI tidak putus setelah 3–5 menit).`);
+    }
+    $("#ndiSummaryBar", m).innerHTML = `<div class="msg ${missingCnt > 0 || dupQ ? "warnm" : "okm"}" style="margin:0">${sumParts.join("<br>")}</div>`;
+
+    const stBox = $("#ndiStaticBox", m);
+    if (meta.statics.length > 0) {
+      stBox.style.display = "";
+      const descList = meta.statics.map((x) => `${x.swName} (<code>${esc(x.group)}</code>)`).join(", ");
+      $("#ndiRmStaticLbl", m).innerHTML = `🧹 Hapus <b>ip igmp static-group</b> yang terdeteksi pada ${descList} <span class="faint">(biarkan tidak dicentang bila memang sengaja dipakai untuk discovery perangkat tertentu)</span>`;
+    } else {
+      stBox.style.display = "none";
+      if ($("#ndiRmStatic", m)) $("#ndiRmStatic", m).checked = false;
+    }
+
+    let selCount = 0;
+    const needIds = [];
+    $("#ndiRows", m).innerHTML = meta.carriers.map((s) => {
+      const v = s.vlans.find((x) => x.id === vid);
+      const pCount = (v?.untagged?.length || 0) + (v?.tagged?.length || 0);
+      const ch = buildPlanForSwitch(s, vid, coreId, singleQ, rmStatic, save);
+      if (ch) needIds.push(s.id);
+      const checked = !!(ch && pickSw[s.id]);
+      if (checked) selCount++;
+      const curBadges = [];
+      if (!v?.igmpKnown) curBadges.push(`<span class="faint">Unknown</span>`);
+      else if (v.igmpSnooping && v.igmpQuerier) curBadges.push(`<span class="sev okchip">IGMP + Querier</span>`);
+      else if (v.igmpSnooping) curBadges.push(`<span class="sev info">IGMP On</span>`);
+      else if (v.igmpQuerier) curBadges.push(`<span class="sev warning">Querier Only</span>`);
+      else curBadges.push(`<span class="sev warning">IGMP Off (Flood)</span>`);
+      if (v?.ip) curBadges.push(`<span class="tag mono">${esc(v.ip)}</span>`);
+      if (v?.igmpStaticGroups?.length) curBadges.push(`<span class="sev warning">📌 ${esc(v.igmpStaticGroups.join(", "))}</span>`);
+
+      const planCell = !s.editable
+        ? `<span class="faint" style="font-size:12px">${esc(s.readOnly)}</span>`
+        : ch ? netVLANLabel(s, ch) : `<span class="ok" style="font-size:12.5px">✓ Sudah optimal</span>`;
+
+      return `<tr>
+        <td><input type="checkbox" data-ndisw="${s.id}" ${checked ? "checked" : ""} ${!s.editable || !ch ? "disabled" : ""}></td>
+        <td><b>${esc(s.name)}</b> <span class="faint" style="font-size:12px">${esc(s.family)}</span>${siteTag(s.id)}${s.online ? "" : ` <span class="sev warning">offline</span>`}</td>
+        <td class="mono">${pCount ? `${v.untagged?.length || 0}U / ${v.tagged?.length || 0}T` : `<span class="faint">0 port</span>`}</td>
+        <td>${curBadges.join(" ")}</td>
+        <td>${planCell}</td>
+      </tr>`;
+    }).join("");
+
+    $("#ndiSelCnt", m).textContent = String(selCount);
+    $("#ndiAll", m).checked = needIds.length > 0 && needIds.every((id) => pickSw[id]);
+    $("#ndiPrevBtn", m).disabled = selCount === 0;
+  };
+
+  populateCoreDropdown(vlanMeta(activeVid));
+  resetPicksToNeeded();
+  drawTable();
+
+  $("#ndiVid", m).onchange = () => {
+    activeVid = +$("#ndiVid", m).value;
+    populateCoreDropdown(vlanMeta(activeVid));
+    resetPicksToNeeded();
+    drawTable();
+  };
+  $("#ndiCore", m).onchange = () => { resetPicksToNeeded(); drawTable(); };
+  $("#ndiSingleQ", m).onchange = () => { resetPicksToNeeded(); drawTable(); };
+  $("#ndiRmStatic", m).onchange = () => { resetPicksToNeeded(); drawTable(); };
+  $("#ndiSave", m).onchange = drawTable;
+
+  $("#ndiRows", m).addEventListener("change", (e) => {
+    const cb = e.target.closest("[data-ndisw]");
+    if (!cb) return;
+    pickSw[cb.dataset.ndisw] = cb.checked;
+    drawTable();
+  });
+  $("#ndiAll", m).onchange = (e) => {
+    for (const s of data) pickSw[s.id] = e.target.checked;
+    drawTable();
+  };
+  $("#ndiPickNeed", m).onclick = () => { resetPicksToNeeded(); drawTable(); };
+  $("#ndiPickNone", m).onclick = () => { for (const s of data) pickSw[s.id] = false; drawTable(); };
+  $("#ndiPickPilot", m).onclick = () => {
+    const vid = +$("#ndiVid", m).value;
+    const coreId = $("#ndiCore", m).value;
+    const singleQ = $("#ndiSingleQ", m).checked;
+    const rmStatic = $("#ndiRmStatic", m)?.checked || false;
+    const save = $("#ndiSave", m).checked;
+    let count = 0;
+    for (const s of data) {
+      const need = !!buildPlanForSwitch(s, vid, coreId, singleQ, rmStatic, save);
+      if (need && s.online && count < 2) {
+        pickSw[s.id] = true;
+        count++;
+      } else {
+        pickSw[s.id] = false;
+      }
+    }
+    if (!count) toast("Semua switch online pada VLAN ini sudah optimal!");
+    drawTable();
+  };
+
+  $("#ndiPrevBtn", m).onclick = async () => {
+    const vid = +$("#ndiVid", m).value;
+    const coreId = $("#ndiCore", m).value;
+    const singleQ = $("#ndiSingleQ", m).checked;
+    const rmStatic = $("#ndiRmStatic", m)?.checked || false;
+    const save = $("#ndiSave", m).checked;
+    const todo = [];
+    for (const s of data) {
+      if (!pickSw[s.id]) continue;
+      const ch = buildPlanForSwitch(s, vid, coreId, singleQ, rmStatic, save);
+      if (ch) todo.push({ s, ch });
+    }
+    if (!todo.length) {
+      $("#ndiErr", m).innerHTML = `<div class="msg err">Pilih minimal 1 switch yang membutuhkan perubahan.</div>`;
+      return;
+    }
+    $("#ndiPrevBtn", m).disabled = true;
+    const previews = await Promise.all(todo.map(async (p) => {
+      try { return { ...p, cmds: await call("PreviewVLAN", p.s.id, p.ch) }; } catch (e) { return { ...p, error: e.message }; }
+    }));
+    netVLANReview(vid, previews);
   };
 }
 

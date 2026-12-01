@@ -3,6 +3,7 @@ package aruba
 import (
 	"context"
 	"fmt"
+	"net"
 	"regexp"
 	"sort"
 	"strings"
@@ -11,15 +12,16 @@ import (
 
 // VLANChange describes one VLAN edit coming from the UI.
 type VLANChange struct {
-	Action       string   `json:"action"` // create, update, delete
-	ID           int      `json:"id"`
-	Name         string   `json:"name"`
-	AddTagged    []string `json:"addTagged"`
-	AddUntagged  []string `json:"addUntagged"`
-	RemovePorts  []string `json:"removePorts"`
-	IGMPSnooping *bool    `json:"igmpSnooping,omitempty"` // nil leaves IGMP snooping untouched
-	IGMPQuerier  *bool    `json:"igmpQuerier,omitempty"`  // nil leaves IGMP querier untouched
-	Save         bool     `json:"save"`
+	Action             string   `json:"action"` // create, update, delete
+	ID                 int      `json:"id"`
+	Name               string   `json:"name"`
+	AddTagged          []string `json:"addTagged"`
+	AddUntagged        []string `json:"addUntagged"`
+	RemovePorts        []string `json:"removePorts"`
+	IGMPSnooping       *bool    `json:"igmpSnooping,omitempty"`       // nil leaves IGMP snooping untouched
+	IGMPQuerier        *bool    `json:"igmpQuerier,omitempty"`        // nil leaves IGMP querier untouched
+	RemoveStaticGroups []string `json:"removeStaticGroups,omitempty"` // multicast group IPs to remove from static-group
+	Save               bool     `json:"save"`
 }
 
 var safeName = regexp.MustCompile(`^[A-Za-z0-9 _.\-]{1,32}$`)
@@ -45,6 +47,12 @@ func (c VLANChange) validate(current []VLAN) error {
 			if !safePort.MatchString(p) {
 				return fmt.Errorf("invalid port %q", p)
 			}
+		}
+	}
+	for _, g := range c.RemoveStaticGroups {
+		ip := net.ParseIP(strings.TrimSpace(g))
+		if ip == nil {
+			return fmt.Errorf("invalid multicast static-group IP %q", g)
 		}
 	}
 	exists := false
@@ -77,6 +85,13 @@ func BuildVLANCommands(f Family, c VLANChange, current []VLAN) ([]string, error)
 			cmds = append(cmds, fmt.Sprintf("no vlan %d", c.ID))
 			break
 		}
+		var curV *VLAN
+		for i := range current {
+			if current[i].ID == c.ID {
+				curV = &current[i]
+				break
+			}
+		}
 		cmds = append(cmds, fmt.Sprintf("vlan %d", c.ID))
 		if c.Name != "" {
 			cmds = append(cmds, "name "+c.Name)
@@ -88,13 +103,31 @@ func BuildVLANCommands(f Family, c VLANChange, current []VLAN) ([]string, error)
 				cmds = append(cmds, "no ip igmp snooping enable")
 			}
 		}
+		if c.IGMPQuerier != nil && !*c.IGMPQuerier && curV != nil && curV.IGMPQuerierL2 {
+			cmds = append(cmds, "no ip igmp snooping querier")
+		}
+		if curV != nil && curV.IGMPStaticL2 {
+			for _, g := range c.RemoveStaticGroups {
+				cmds = append(cmds, "no ip igmp snooping static-group "+strings.TrimSpace(g))
+			}
+		}
 		cmds = append(cmds, "exit")
-		if c.IGMPQuerier != nil {
+
+		needSVIQuerier := c.IGMPQuerier != nil && (*c.IGMPQuerier || curV == nil || !curV.IGMPQuerierL2)
+		needSVIStatic := len(c.RemoveStaticGroups) > 0 && (curV == nil || !curV.IGMPStaticL2)
+		if needSVIQuerier || needSVIStatic {
 			cmds = append(cmds, fmt.Sprintf("interface vlan %d", c.ID))
-			if *c.IGMPQuerier {
-				cmds = append(cmds, "ip igmp enable", "ip igmp querier")
-			} else {
-				cmds = append(cmds, "no ip igmp querier")
+			if needSVIQuerier {
+				if *c.IGMPQuerier {
+					cmds = append(cmds, "ip igmp enable", "ip igmp querier")
+				} else {
+					cmds = append(cmds, "no ip igmp querier")
+				}
+			}
+			if needSVIStatic {
+				for _, g := range c.RemoveStaticGroups {
+					cmds = append(cmds, "no ip igmp static-group "+strings.TrimSpace(g))
+				}
 			}
 			cmds = append(cmds, "exit")
 		}
@@ -153,6 +186,9 @@ func BuildVLANCommands(f Family, c VLANChange, current []VLAN) ([]string, error)
 			} else {
 				cmds = append(cmds, "no ip igmp querier")
 			}
+		}
+		for _, g := range c.RemoveStaticGroups {
+			cmds = append(cmds, "no ip igmp static-group "+strings.TrimSpace(g))
 		}
 		cmds = append(cmds, "exit")
 	}
@@ -661,6 +697,10 @@ func AfterChange(vlans []VLAN, c VLANChange) []VLAN {
 			if c.IGMPQuerier != nil && (c.IGMPSnooping == nil || *c.IGMPSnooping) {
 				v.IGMPQuerier = *c.IGMPQuerier
 				v.IGMPConfigKnown = true
+			}
+			if len(c.RemoveStaticGroups) > 0 && len(v.IGMPStaticGroups) > 0 {
+				rmStatic := set(c.RemoveStaticGroups)
+				v.IGMPStaticGroups = without(v.IGMPStaticGroups, rmStatic)
 			}
 		} else {
 			v.Untagged = without(v.Untagged, untagged)

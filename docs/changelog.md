@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.35
+- **1-Click NDI & Pro-AV Multicast Profile (`🎬 NDI Multicast Profile`)**:
+  - Added a network-wide **NDI Multicast Profile** optimizer (available in the **VLANs Matrix** and per-switch **VLANs** tab) to roll out **IGMP Snooping** across every switch carrying an NDI / Multimedia / Audio VLAN, designate **1 Core Switch as the sole IGMP Querier**, automatically disable extra queriers on access switches (including AOS-S default `ip igmp` queriers), and optionally test on **2 pilot switches first** (`🧪 Pilih 2 Switch Uji Coba`).
+- **Duplicate IGMP Querier & `ip igmp static-group` Health Warnings (0% SSH)**:
+  - Parses `ip igmp static-group` / `ip igmp snooping static-group`, AOS-CX `ip igmp snooping querier`, and AOS-CX VLAN `description` lines (e.g. `description Multimedia`, `description Sound`) directly from cached `running-config` (including automatic startup enrichment of saved snapshots).
+  - Warns when **more than one switch acts as IGMP Querier** on the same VLAN within an L2 domain (`Multiple IGMP queriers`), warns when `ip igmp static-group` forces continuous multicast forwarding, highlights partial IGMP coverage (`IGMP X/Y`) and missing-IGMP switch cells in amber on the **VLAN Matrix**, and supports 1-click `no ip igmp static-group` cleanup.
+
 ## 1.0.34
 - **Native Switch PoE Scheduler (`⏰ PoE Schedule`)**:
   - Schedule automatic PoE power control directly inside **Aruba AOS-CX** (`job` + `schedule`) and **Aruba AOS-S / ProCurve** (`job ... at ... on ... config-save`) switches so schedules execute autonomously on the switch hardware even when MySwitch and the PC are powered off.

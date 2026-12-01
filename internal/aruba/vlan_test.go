@@ -473,3 +473,60 @@ no interface 1-2 energy-efficient-ethernet
 		t.Fatalf("Dante AOS-S cmds = %v, want %v", cmdsS, wantDanteS)
 	}
 }
+
+func TestVLANStaticGroupAndDescriptionParseAndRemove(t *testing.T) {
+	cxCfg := `vlan 30
+    description Multimedia
+    ip igmp snooping enable
+vlan 31
+    description Sound
+    ip igmp snooping enable
+interface vlan 30
+    ip address 10.0.30.2/24
+    ip igmp enable
+    ip igmp querier interval 30
+interface vlan 31
+    ip address 10.0.31.2/24
+    ip igmp enable
+    ip igmp querier interval 30
+    ip igmp static-group 239.255.255.255
+`
+	vlans, _, _ := ParseConfigCX(cxCfg)
+	if len(vlans) != 2 {
+		t.Fatalf("expected 2 vlans, got %+v", vlans)
+	}
+	if vlans[0].Description != "Multimedia" || !vlans[0].IGMPSnooping || !vlans[0].IGMPQuerier {
+		t.Fatalf("unexpected vlan 30: %+v", vlans[0])
+	}
+	if vlans[1].Description != "Sound" || !reflect.DeepEqual(vlans[1].IGMPStaticGroups, []string{"239.255.255.255"}) {
+		t.Fatalf("unexpected vlan 31 static groups: %+v", vlans[1])
+	}
+
+	cmds, err := BuildVLANCommands(FamilyAOSCX, VLANChange{
+		Action:             "update",
+		ID:                 31,
+		RemoveStaticGroups: []string{"239.255.255.255"},
+		Save:               true,
+	}, vlans)
+	if err != nil {
+		t.Fatalf("build remove static-group err: %v", err)
+	}
+	want := []string{
+		"configure terminal",
+		"vlan 31", "exit",
+		"interface vlan 31", "no ip igmp static-group 239.255.255.255", "exit",
+		"end", "write memory",
+	}
+	if !reflect.DeepEqual(cmds, want) {
+		t.Fatalf("got %v, want %v", cmds, want)
+	}
+
+	after := AfterChange(vlans, VLANChange{
+		Action:             "update",
+		ID:                 31,
+		RemoveStaticGroups: []string{"239.255.255.255"},
+	})
+	if len(after[1].IGMPStaticGroups) != 0 {
+		t.Fatalf("expected static-group removed in memory, got %+v", after[1])
+	}
+}

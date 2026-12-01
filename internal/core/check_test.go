@@ -4,9 +4,11 @@ import (
 	"context"
 	"errors"
 	"net"
+	"strings"
 	"testing"
 	"time"
 
+	"myswitch/internal/aruba"
 	"myswitch/internal/sshx"
 	"myswitch/internal/store"
 )
@@ -124,5 +126,66 @@ func TestCheckMethodSetting(t *testing.T) {
 	}
 	if got := st2.Settings().CheckMethod; got != store.CheckOff {
 		t.Fatalf("reload: %q", got)
+	}
+}
+
+func TestDuplicateQuerierAndStaticGroupIssues(t *testing.T) {
+	sw1 := store.Switch{ID: "sw1", Name: "Core-AV", Host: "10.0.0.1", Port: 22}
+	sw2 := store.Switch{ID: "sw2", Name: "Access-MM-1", Host: "10.0.0.2", Port: 22}
+	st := &Status{Checked: true, Online: true}
+	now := time.Now()
+
+	snap1 := &aruba.Snapshot{
+		Family:      aruba.FamilyAOSCX,
+		CollectedAt: now,
+		VLANs: []aruba.VLAN{
+			{ID: 30, Name: "VLAN30", Description: "Multimedia", Untagged: []string{"1/1/1"}, IGMPConfigKnown: true, IGMPSnooping: true, IGMPQuerier: true},
+			{ID: 31, Name: "VLAN31", Description: "Sound", Untagged: []string{"1/1/2"}, IGMPConfigKnown: true, IGMPSnooping: true, IGMPQuerier: true, IGMPStaticGroups: []string{"239.255.255.255"}},
+		},
+	}
+	snap2 := &aruba.Snapshot{
+		Family:      aruba.FamilyAOSS,
+		CollectedAt: now,
+		VLANs: []aruba.VLAN{
+			{ID: 30, Name: "VLAN30", Tagged: []string{"25"}, IGMPConfigKnown: true, IGMPSnooping: true, IGMPQuerier: true},
+			{ID: 31, Name: "VLAN31", Description: "Sound", Untagged: []string{"5"}, IGMPConfigKnown: true, IGMPSnooping: false},
+		},
+	}
+
+	iss1 := evaluate(sw1, st, snap1, store.Settings{})
+	foundStatic := false
+	for _, x := range iss1 {
+		if x.Category == "Multicast" && strings.Contains(x.Title, "IGMP static-group") {
+			foundStatic = true
+		}
+	}
+	if !foundStatic {
+		t.Fatalf("expected IGMP static-group warning on sw1, got %+v", iss1)
+	}
+
+	iss2 := evaluate(sw2, st, snap2, store.Settings{})
+	foundOff := false
+	for _, x := range iss2 {
+		if x.Category == "Multicast" && strings.Contains(x.Title, "IGMP snooping disabled") {
+			foundOff = true
+		}
+	}
+	if !foundOff {
+		t.Fatalf("expected IGMP snooping disabled warning via Description 'Sound' on sw2, got %+v", iss2)
+	}
+
+	netIss := networkIssues(
+		map[string]*aruba.Snapshot{"sw1": snap1, "sw2": snap2},
+		map[string]string{"sw1": "Core-AV", "sw2": "Access-MM-1"},
+		Topology{Edges: []Edge{{From: "sw1", To: "sw2", FromPort: "1/1/24", ToPort: "25"}}},
+	)
+	foundDupQ := false
+	for _, x := range netIss {
+		if x.Category == "Multicast" && strings.Contains(x.Title, "Multiple IGMP queriers (2)") {
+			foundDupQ = true
+		}
+	}
+	if !foundDupQ {
+		t.Fatalf("expected Multiple IGMP queriers warning across L2 domain, got %+v", netIss)
 	}
 }

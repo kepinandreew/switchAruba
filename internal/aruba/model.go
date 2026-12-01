@@ -90,15 +90,19 @@ type Security struct {
 }
 
 type VLAN struct {
-	ID              int      `json:"id"`
-	Name            string   `json:"name"`
-	Status          string   `json:"status"`
-	Tagged          []string `json:"tagged"`
-	Untagged        []string `json:"untagged"`
-	IP              string   `json:"ip"`
-	IGMPSnooping    bool     `json:"igmpSnooping,omitempty"`
-	IGMPQuerier     bool     `json:"igmpQuerier,omitempty"`
-	IGMPConfigKnown bool     `json:"igmpKnown,omitempty"`
+	ID               int      `json:"id"`
+	Name             string   `json:"name"`
+	Description      string   `json:"description,omitempty"`
+	Status           string   `json:"status"`
+	Tagged           []string `json:"tagged"`
+	Untagged         []string `json:"untagged"`
+	IP               string   `json:"ip"`
+	IGMPSnooping     bool     `json:"igmpSnooping,omitempty"`
+	IGMPQuerier      bool     `json:"igmpQuerier,omitempty"`
+	IGMPQuerierL2    bool     `json:"igmpQuerierL2,omitempty"`
+	IGMPConfigKnown  bool     `json:"igmpKnown,omitempty"`
+	IGMPStaticGroups []string `json:"igmpStaticGroups,omitempty"`
+	IGMPStaticL2     bool     `json:"igmpStaticL2,omitempty"`
 }
 
 type Port struct {

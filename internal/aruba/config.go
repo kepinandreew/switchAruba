@@ -77,6 +77,10 @@ func ParseConfigAOSS(cfg string) ([]VLAN, Security, bool) {
 					querierOff = false
 				case l == "no ip igmp querier":
 					querierOff = true
+				case strings.HasPrefix(l, "ip igmp static-group "):
+					if g := firstField(strings.TrimPrefix(l, "ip igmp static-group ")); g != "" {
+						v.IGMPStaticGroups = appendUniqueStr(v.IGMPStaticGroups, g)
+					}
 				}
 			}
 			if querierOff || !v.IGMPSnooping {
@@ -157,10 +161,23 @@ func ParseConfigCX(cfg string) ([]VLAN, Security, bool) {
 					switch {
 					case strings.HasPrefix(l, "name ") && len(ids) == 1:
 						v.Name = unquote(strings.TrimPrefix(l, "name "))
+					case strings.HasPrefix(l, "description ") && len(ids) == 1:
+						v.Description = unquote(strings.TrimPrefix(l, "description "))
 					case l == "ip igmp snooping enable":
 						v.IGMPSnooping = true
 					case l == "no ip igmp snooping enable":
 						v.IGMPSnooping = false
+					case l == "ip igmp snooping querier":
+						v.IGMPQuerier = true
+						v.IGMPQuerierL2 = true
+					case l == "no ip igmp snooping querier":
+						v.IGMPQuerier = false
+						v.IGMPQuerierL2 = false
+					case strings.HasPrefix(l, "ip igmp snooping static-group "):
+						if g := firstField(strings.TrimPrefix(l, "ip igmp snooping static-group ")); g != "" {
+							v.IGMPStaticGroups = appendUniqueStr(v.IGMPStaticGroups, g)
+							v.IGMPStaticL2 = true
+						}
 					}
 				}
 			}
@@ -173,10 +190,14 @@ func ParseConfigCX(cfg string) ([]VLAN, Security, bool) {
 					switch {
 					case strings.HasPrefix(l, "ip address "):
 						v.IP = strings.TrimPrefix(l, "ip address ")
-					case l == "ip igmp enable" || l == "ip igmp querier":
+					case l == "ip igmp enable" || l == "ip igmp querier" || strings.HasPrefix(l, "ip igmp querier "):
 						v.IGMPQuerier = true
-					case l == "no ip igmp querier":
+					case l == "no ip igmp querier" || l == "no ip igmp enable":
 						v.IGMPQuerier = false
+					case strings.HasPrefix(l, "ip igmp static-group "):
+						if g := firstField(strings.TrimPrefix(l, "ip igmp static-group ")); g != "" {
+							v.IGMPStaticGroups = appendUniqueStr(v.IGMPStaticGroups, g)
+						}
 					}
 				}
 			}
@@ -339,6 +360,61 @@ func MergeVLANs(cfg []VLAN, table []VLAN) []VLAN {
 	}
 	sort.Slice(cfg, func(a, b int) bool { return cfg[a].ID < cfg[b].ID })
 	return cfg
+}
+
+// EnrichCachedVLANs backfills newly added VLAN fields (Description, IGMPStaticGroups,
+// L2 IGMP querier flags) from a cached RunningConfig on disk without requiring SSH.
+func EnrichCachedVLANs(snap *Snapshot) {
+	if snap == nil || strings.TrimSpace(snap.RunningConfig) == "" || len(snap.VLANs) == 0 {
+		return
+	}
+	var parsed []VLAN
+	switch snap.Family {
+	case FamilyAOSCX:
+		parsed, _, _ = ParseConfigCX(snap.RunningConfig)
+	case FamilyAOSS:
+		parsed, _, _ = ParseConfigAOSS(snap.RunningConfig)
+	default:
+		return
+	}
+	byID := map[int]VLAN{}
+	for _, v := range parsed {
+		byID[v.ID] = v
+	}
+	for i := range snap.VLANs {
+		pv, ok := byID[snap.VLANs[i].ID]
+		if !ok {
+			continue
+		}
+		if snap.VLANs[i].Description == "" && pv.Description != "" {
+			snap.VLANs[i].Description = pv.Description
+		}
+		if len(snap.VLANs[i].IGMPStaticGroups) == 0 && len(pv.IGMPStaticGroups) > 0 {
+			snap.VLANs[i].IGMPStaticGroups = pv.IGMPStaticGroups
+			snap.VLANs[i].IGMPStaticL2 = pv.IGMPStaticL2
+		}
+		if pv.IGMPQuerierL2 {
+			snap.VLANs[i].IGMPQuerier = true
+			snap.VLANs[i].IGMPQuerierL2 = true
+		}
+	}
+}
+
+func firstField(s string) string {
+	f := strings.Fields(strings.TrimSpace(s))
+	if len(f) == 0 {
+		return ""
+	}
+	return unquote(f[0])
+}
+
+func appendUniqueStr(slice []string, val string) []string {
+	for _, x := range slice {
+		if x == val {
+			return slice
+		}
+	}
+	return append(slice, val)
 }
 
 func hasDefaultCommunity(cs []string) bool {
