@@ -14,6 +14,7 @@ import (
 type TemplateVLAN struct {
 	ID           int    `json:"id"`
 	Name         string `json:"name"`
+	Description  string `json:"description,omitempty"`
 	IGMPSnooping bool   `json:"igmpSnooping,omitempty"`
 }
 
@@ -104,6 +105,7 @@ func ExtractTemplateFromSnapshot(name, notes string, snap *Snapshot) SwitchTempl
 		tpl.VLANs = append(tpl.VLANs, TemplateVLAN{
 			ID:           v.ID,
 			Name:         CleanPortName(v.Name),
+			Description:  CleanPortName(v.Description),
 			IGMPSnooping: v.IGMPSnooping,
 		})
 		for _, p := range v.Untagged {
@@ -338,11 +340,21 @@ func BuildTemplateCommands(targetFamily Family, targetSnap *Snapshot, tpl Switch
 				continue
 			}
 			cmds = append(cmds, fmt.Sprintf("vlan %d", v.ID))
-			if v.Name != "" && !(v.ID == 1 && strings.EqualFold(v.Name, "DEFAULT_VLAN")) {
-				if targetFamily == FamilyAOSCX {
-					cmds = append(cmds, "name "+ cleanCXVLANName(v.Name))
-				} else {
-					cmds = append(cmds, fmt.Sprintf(`name "%s"`, CleanPortName(v.Name)))
+			defName := fmt.Sprintf("VLAN%d", v.ID)
+			if targetFamily == FamilyAOSCX {
+				if v.Name != "" && !(v.ID == 1 && strings.EqualFold(v.Name, "DEFAULT_VLAN")) && !strings.EqualFold(v.Name, defName) {
+					cmds = append(cmds, "name "+cleanCXVLANName(v.Name))
+				}
+				if v.Description != "" {
+					cmds = append(cmds, "description "+CleanPortName(v.Description))
+				}
+			} else {
+				aossName := v.Name
+				if (aossName == "" || strings.EqualFold(aossName, defName)) && v.Description != "" {
+					aossName = v.Description
+				}
+				if aossName != "" && !(v.ID == 1 && strings.EqualFold(aossName, "DEFAULT_VLAN")) {
+					cmds = append(cmds, fmt.Sprintf(`name "%s"`, CleanPortName(aossName)))
 				}
 			}
 			if req.IncludeIGMP && v.IGMPSnooping {
@@ -352,6 +364,8 @@ func BuildTemplateCommands(targetFamily Family, targetSnap *Snapshot, tpl Switch
 					cmds = append(cmds, "ip igmp")
 					if req.IGMPQuerier {
 						cmds = append(cmds, "ip igmp querier")
+					} else {
+						cmds = append(cmds, "no ip igmp querier")
 					}
 				}
 			}
@@ -363,7 +377,7 @@ func BuildTemplateCommands(targetFamily Family, targetSnap *Snapshot, tpl Switch
 		if targetFamily == FamilyAOSCX && req.IncludeIGMP && req.IGMPQuerier {
 			for _, v := range vlans {
 				if v.IGMPSnooping {
-					cmds = append(cmds, fmt.Sprintf("interface vlan %d", v.ID), "ip igmp enable", "ip igmp querier", "exit")
+					cmds = append(cmds, fmt.Sprintf("interface vlan %d", v.ID), "ip igmp enable", "ip igmp querier interval 30", "exit")
 				}
 			}
 		}
@@ -373,13 +387,14 @@ func BuildTemplateCommands(targetFamily Family, targetSnap *Snapshot, tpl Switch
 		}
 	}
 
-	// 4. Global Dante QoS Profile
+	// 4. Global Dante QoS Profile (Audinate recommended DSCP 56->7, 46->6, 8->1 + Strict Priority)
 	if req.IncludeDanteQoS {
 		if targetFamily == FamilyAOSCX {
 			cmds = append(cmds,
 				"qos trust dscp",
 				"qos dscp-map 56 local-priority 7 name Dante_PTP",
 				"qos dscp-map 46 local-priority 6 name Dante_Audio",
+				"qos dscp-map 8 local-priority 1 name Dante_Low",
 				"qos schedule-profile dante_strict",
 				"strict queue 0",
 				"strict queue 1",
@@ -397,6 +412,7 @@ func BuildTemplateCommands(targetFamily Family, targetSnap *Snapshot, tpl Switch
 				"qos type-of-service diff-services",
 				"qos dscp-map 111000 priority 7",
 				"qos dscp-map 101110 priority 6",
+				"qos dscp-map 001000 priority 1",
 			)
 		}
 	}

@@ -211,9 +211,13 @@ export namespace aruba {
 	    globalTrust: boolean;
 	    portTrust?: boolean;
 	    dscpMap: boolean;
+	    dscp8Low?: boolean;
 	    strictSchedule: boolean;
 	    igmpSnooping: boolean;
 	    igmpQuerier: boolean;
+	    disableQuerier?: boolean;
+	    querierInterval?: number;
+	    aes67Sap?: boolean;
 	    disableEee: boolean;
 	    jumboMtu?: boolean;
 	    save: boolean;
@@ -229,9 +233,13 @@ export namespace aruba {
 	        this.globalTrust = source["globalTrust"];
 	        this.portTrust = source["portTrust"];
 	        this.dscpMap = source["dscpMap"];
+	        this.dscp8Low = source["dscp8Low"];
 	        this.strictSchedule = source["strictSchedule"];
 	        this.igmpSnooping = source["igmpSnooping"];
 	        this.igmpQuerier = source["igmpQuerier"];
+	        this.disableQuerier = source["disableQuerier"];
+	        this.querierInterval = source["querierInterval"];
+	        this.aes67Sap = source["aes67Sap"];
 	        this.disableEee = source["disableEee"];
 	        this.jumboMtu = source["jumboMtu"];
 	        this.save = source["save"];
@@ -874,6 +882,7 @@ export namespace aruba {
 	    globalTrust?: string;
 	    dscp56Priority: number;
 	    dscp46Priority: number;
+	    dscp8Priority: number;
 	    scheduleProfile?: string;
 	    strictTopQueues?: boolean;
 	    globalEeeOff?: boolean;
@@ -888,6 +897,7 @@ export namespace aruba {
 	        this.globalTrust = source["globalTrust"];
 	        this.dscp56Priority = source["dscp56Priority"];
 	        this.dscp46Priority = source["dscp46Priority"];
+	        this.dscp8Priority = source["dscp8Priority"];
 	        this.scheduleProfile = source["scheduleProfile"];
 	        this.strictTopQueues = source["strictTopQueues"];
 	        this.globalEeeOff = source["globalEeeOff"];
@@ -1246,6 +1256,7 @@ export namespace aruba {
 	export class TemplateVLAN {
 	    id: number;
 	    name: string;
+	    description?: string;
 	    igmpSnooping?: boolean;
 	
 	    static createFrom(source: any = {}) {
@@ -1256,6 +1267,7 @@ export namespace aruba {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.id = source["id"];
 	        this.name = source["name"];
+	        this.description = source["description"];
 	        this.igmpSnooping = source["igmpSnooping"];
 	    }
 	}
@@ -2383,6 +2395,8 @@ export namespace core {
 	    name: string;
 	    online: boolean;
 	    vlans: aruba.VLAN[];
+	    ports?: aruba.Port[];
+	    qos?: aruba.QoSInfo;
 	    family: string;
 	    editable: boolean;
 	    readOnly?: string;
@@ -2397,6 +2411,8 @@ export namespace core {
 	        this.name = source["name"];
 	        this.online = source["online"];
 	        this.vlans = this.convertValues(source["vlans"], aruba.VLAN);
+	        this.ports = this.convertValues(source["ports"], aruba.Port);
+	        this.qos = this.convertValues(source["qos"], aruba.QoSInfo);
 	        this.family = source["family"];
 	        this.editable = source["editable"];
 	        this.readOnly = source["readOnly"];

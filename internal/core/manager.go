@@ -1357,11 +1357,13 @@ func (m *Manager) TestConnection(sw store.Switch) (string, error) {
 }
 
 type SwitchVLANs struct {
-	ID     string       `json:"id"`
-	Name   string       `json:"name"`
-	Online bool         `json:"online"`
-	VLANs  []aruba.VLAN `json:"vlans"`
-	Family string       `json:"family"`
+	ID       string         `json:"id"`
+	Name     string         `json:"name"`
+	Online   bool           `json:"online"`
+	VLANs    []aruba.VLAN   `json:"vlans"`
+	Ports    []aruba.Port   `json:"ports,omitempty"`
+	QoS      *aruba.QoSInfo `json:"qos,omitempty"`
+	Family   string         `json:"family"`
 	// Editable is set when VLAN changes can be sent over SSH; ReadOnly says why not.
 	Editable bool   `json:"editable"`
 	ReadOnly string `json:"readOnly,omitempty"`
@@ -1403,7 +1405,7 @@ func (m *Manager) VLANOverview() []SwitchVLANs {
 			vlans = []aruba.VLAN{} // a failed collect has none; send [] rather than null
 		}
 		out = append(out, SwitchVLANs{ID: sw.ID, Name: displayName(sw, snap), Online: online, VLANs: vlans,
-			Family: snap.Family.Label(), Editable: ro == "", ReadOnly: ro})
+			Ports: snap.Ports, QoS: snap.QoS, Family: snap.Family.Label(), Editable: ro == "", ReadOnly: ro})
 	}
 	return out
 }

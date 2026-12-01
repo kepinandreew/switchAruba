@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.0.36
+- **Fleet Multi-Switch Dante AV Profile (`🎵 Dante AV Profile`)**:
+  - Added a network-wide **Fleet Dante AV Profile** optimizer (available in the **VLANs Matrix**, per-row `🎵 Dante` quick button, and **Switch Overview**) to deploy full Audinate Dante & AES67 standards across multiple AOS-CX and AOS-S switches in one workflow, with a **2-switch pilot mode** (`🧪 Pilih 2 Switch Uji Coba`).
+  - Automatically detects Audio / Sound VLANs configured via AOS-CX `description` (e.g. `description Sound`) as well as `name`, maps **DSCP `56` (PTP) → Queue 7**, **DSCP `46` (Audio) → Queue 6**, and **DSCP `8` (CS1 Control/Low) → Queue 1**, applies Strict Priority (`dante_strict`), disables EEE on copper audio ports, and locks **1 Core Switch as the sole IGMP Querier**.
+- **Audinate AES67 SAP Discovery (`239.255.255.255`) Recognition & Template Fixes**:
+  - Recognizes `ip igmp static-group 239.255.255.255` (UDP 9875) as standard **Audinate AES67 SAP Discovery** (`📢 AES67 SAP` info badge instead of a false-positive static-group warning) and provides a 1-click Core Switch option (`ip igmp querier interval 30` + `ip igmp static-group 239.255.255.255`) inside Dante AV Profile.
+  - Updated **Switch Templates & `.cfg` Exports** to preserve AOS-CX VLAN `description` lines, include `DSCP 8 → Queue 1`, and automatically emit `no ip igmp querier` on Aruba AOS-S access switches when Querier is unchecked so newly provisioned switches never conflict with the Core Querier.
+
 ## 1.0.35
 - **1-Click NDI & Pro-AV Multicast Profile (`🎬 NDI Multicast Profile`)**:
   - Added a network-wide **NDI Multicast Profile** optimizer (available in the **VLANs Matrix** and per-switch **VLANs** tab) to roll out **IGMP Snooping** across every switch carrying an NDI / Multimedia / Audio VLAN, designate **1 Core Switch as the sole IGMP Querier**, automatically disable extra queriers on access switches (including AOS-S default `ip igmp` queriers), and optionally test on **2 pilot switches first** (`🧪 Pilih 2 Switch Uji Coba`).

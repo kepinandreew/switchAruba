@@ -1245,7 +1245,7 @@ async function frontPhoto(model) {
 
 function danteReadinessCard(d, snap) {
   if (!snap || snap.family === "instant-on") return "";
-  const audioVlans = (snap.vlans || []).filter((v) => v.id !== 1 && (v.untagged?.length || 0) + (v.tagged?.length || 0) > 0 && isAudioVLANName(v.name));
+  const audioVlans = (snap.vlans || []).filter((v) => v.id !== 1 && (v.untagged?.length || 0) + (v.tagged?.length || 0) > 0 && isDanteVLAN(v));
   const qos = snap.qos || {};
   if (!audioVlans.length && qos.globalTrust !== "dscp" && !qos.scheduleProfile) return "";
   const isCX = snap.family === "aos-cx";
@@ -1264,16 +1264,20 @@ function danteReadinessCard(d, snap) {
     trustDetail = `${cnt}/${audioPorts.length} audio/uplink ports trust DSCP`;
   }
   const dscpMapOk = qos.dscp56Priority === 7 && qos.dscp46Priority === 6;
-  const dscpDetail = dscpMapOk ? "DSCP 56→7 (PTP), 46→6 (Audio)"
+  const d8Note = qos.dscp8Priority >= 0 ? `, 8→${qos.dscp8Priority} (Low)` : "";
+  const dscpDetail = dscpMapOk ? `DSCP 56→7 (PTP), 46→6 (Audio)${d8Note}`
     : [qos.dscp56Priority >= 0 ? `56→${qos.dscp56Priority}` : "56=default", qos.dscp46Priority >= 0 ? `46→${qos.dscp46Priority}` : "46=default"].join(", ");
   const strictOk = isCX ? !!qos.strictTopQueues : true;
   const strictDetail = isCX ? (qos.strictTopQueues ? `schedule-profile ${qos.scheduleProfile || "strict"}` : "Default DWRR — strict queue recommended") : "AOS-S hardware strict queues";
   const igmpAllOn = audioVlans.length ? audioVlans.every((v) => v.igmpSnooping) : null;
-  const igmpDetail = audioVlans.length ? audioVlans.map((v) => `VLAN ${v.id}: ${v.igmpSnooping ? (v.igmpQuerier ? "IGMP+Q" : "On") : "Off"}`).join(" · ") : "No audio VLAN detected";
+  const sapActive = audioVlans.some((v) => (v.igmpStaticGroups || []).includes("239.255.255.255"));
+  const igmpDetail = audioVlans.length
+    ? audioVlans.map((v) => `VLAN ${v.id}${v.description ? ` (${v.description})` : ""}: ${v.igmpSnooping ? (v.igmpQuerier ? "IGMP+Q" : "On") : "Off"}`).join(" · ") + (sapActive ? " · 📢 AES67 SAP" : "")
+    : "No audio VLAN detected";
   const eeeOnPorts = audioPorts.filter((p) => p.eeeOn);
   const eeeOk = eeeOnPorts.length === 0;
   const eeeDetail = eeeOnPorts.length ? `EEE active on: ${eeeOnPorts.map((p) => p.name).join(", ")}` : (qos.globalEeeOff || audioPorts.some((p) => p.eeeOff) ? "EEE explicitly disabled" : isCX ? "EEE off by default (AOS-CX)" : "Check / disable EEE on audio ports");
-  return `<section class="panel"><h2>🎵 Dante AV Readiness<span class="grow"></span><button class="btn small primary" onclick="openDanteProfileModal()">Configure Dante Profile</button></h2><div class="body">
+  return `<section class="panel"><h2>🎵 Dante AV Readiness<span class="grow"></span><button class="btn small" onclick="openFleetDanteModal(${audioVlans[0]?.id || ""})" title="Atur profil Dante AV sekaligus lintas banyak switch">🌐 Multi-Switch</button> <button class="btn small primary" onclick="openDanteProfileModal()">Configure Dante Profile</button></h2><div class="body">
     ${checkRow(trustOk, "DSCP Trust", trustDetail)}
     ${checkRow(dscpMapOk ? true : null, "DSCP Priority Map (56 PTP / 46 Audio)", dscpDetail)}
     ${checkRow(strictOk ? true : null, "Strict Priority Queue", strictDetail)}
@@ -1617,6 +1621,12 @@ function isAudioVLANName(nameOrVlan) {
     : String(nameOrVlan || "");
   return /\b(dante|sound|audio|aes67|avb|mcast|multicast|multimedia|broadcast|camera|cam|sdi|iptv|stream|shure|qsys|video|ndi)\b|dante|sound|audio|multimedia|ndi|video/i.test(s);
 }
+function isDanteVLAN(nameOrVlan) {
+  const s = typeof nameOrVlan === "object" && nameOrVlan !== null
+    ? `${nameOrVlan.name || ""} ${nameOrVlan.description || ""}`
+    : String(nameOrVlan || "");
+  return /\b(dante|sound|audio|aes67|avb|shure|qsys|yamaha)\b|dante|sound|audio|aes67/i.test(s);
+}
 function isNDIVLAN(nameOrVlan) {
   const s = typeof nameOrVlan === "object" && nameOrVlan !== null
     ? `${nameOrVlan.name || ""} ${nameOrVlan.description || ""}`
@@ -1634,9 +1644,10 @@ function vlanNameLabel(v) {
 function igmpBadge(v, snap) {
   if (!v || !v.igmpKnown || snap?.family === "instant-on") return `<span class="faint">—</span>`;
   const stGroups = v.igmpStaticGroups || [];
-  const stBadge = stGroups.length
-    ? ` <span class="sev warning" title="Static IGMP group memaksa stream terus mengalir ke port ini walau tanpa receiver: ${esc(stGroups.join(", "))}">📌 static: ${esc(stGroups.join(", "))}</span>`
-    : "";
+  const hasSAP = stGroups.includes("239.255.255.255");
+  const otherStatic = stGroups.filter((g) => g !== "239.255.255.255");
+  const stBadge = (hasSAP ? ` <span class="sev info" title="Audinate AES67 SAP Discovery (239.255.255.255 UDP 9875) aktif — standar normal &amp; aman (&lt;5 kbps)">📢 AES67 SAP</span>` : "") +
+    (otherStatic.length ? ` <span class="sev warning" title="Static IGMP group memaksa stream terus mengalir ke port ini walau tanpa receiver: ${esc(otherStatic.join(", "))}">📌 static: ${esc(otherStatic.join(", "))}</span>` : "");
   if (v.igmpSnooping && v.igmpQuerier) return `<span class="sev okchip" title="IGMP Snooping and IGMP Querier are both enabled">IGMP + Querier</span>${stBadge}`;
   if (v.igmpSnooping) return `<span class="sev info" title="IGMP Snooping is enabled">IGMP On</span>${stBadge}`;
   if (v.igmpQuerier) return `<span class="sev warning" title="IGMP Querier is enabled without IGMP Snooping">Querier only</span>${stBadge}`;
@@ -2868,7 +2879,9 @@ async function openDanteProfileModal() {
   const vlans = snap.vlans || [];
   const qos = snap.qos || {};
   const portByName = Object.fromEntries((snap.ports || []).map((p) => [p.name, p]));
-  const pickedVlans = new Set(vlans.filter((v) => v.id !== 1 && isAudioVLANName(v.name)).map((v) => v.id));
+  const pickedVlans = new Set(vlans.filter((v) => v.id !== 1 && isDanteVLAN(v)).map((v) => v.id));
+  const anyQuerierOn = vlans.some((v) => pickedVlans.has(v.id) && v.igmpQuerier);
+  const anySAPOn = vlans.some((v) => pickedVlans.has(v.id) && (v.igmpStaticGroups || []).includes("239.255.255.255"));
 
   const portsForPicked = () => {
     const s = new Set();
@@ -2882,35 +2895,50 @@ async function openDanteProfileModal() {
 
   const hasExplicitEEE = portsForPicked().some((pn) => portByName[pn]?.eeeOn);
   const m = modal(`<h2>🎵 Aruba Dante AV Profile — ${esc(sw.name || snap.facts?.hostname || sw.host)}</h2><div class="body">
-    <p class="muted" style="margin-top:0">Terapkan standar QoS &amp; Multicast Audinate Dante (${isCX ? "AOS-CX" : "AOS-S"}) secara transparan. Semua baris CLI akan ditampilkan dulu sebelum dieksekusi.</p>
+    <p class="muted" style="margin-top:0">Terapkan standar resmi QoS &amp; Multicast Audinate Dante (${isCX ? "AOS-CX" : "AOS-S"}) secara transparan. Semua baris CLI akan ditampilkan dulu sebelum dieksekusi.</p>
     <div style="margin-bottom:12px">
-      <div style="font-size:12.5px;font-weight:500;margin-bottom:6px">1. Pilih VLAN Audio / DANTE di switch ini:</div>
+      <div style="font-size:12.5px;font-weight:500;margin-bottom:6px">1. Pilih VLAN Audio / Sound / DANTE di switch ini:</div>
       <div style="display:flex;flex-wrap:wrap;gap:6px;max-height:110px;overflow:auto;padding:8px;border:1px solid var(--line);border-radius:8px;background:rgba(15,23,42,.5)" id="dpVlans">
-        ${vlans.length ? vlans.map((v) => `<label class="check" style="padding:4px 8px;border:1px solid var(--line);border-radius:6px;background:rgba(30,41,59,.45);font-size:12.5px"><input type="checkbox" data-dvlan="${v.id}" ${pickedVlans.has(v.id) ? "checked" : ""}> <span class="mono">${v.id}</span> ${esc(v.name || "")}</label>`).join("") : `<span class="faint">Belum ada VLAN terbaca</span>`}
+        ${vlans.length ? vlans.map((v) => `<label class="check" style="padding:4px 8px;border:1px solid var(--line);border-radius:6px;background:rgba(30,41,59,.45);font-size:12.5px"><input type="checkbox" data-dvlan="${v.id}" ${pickedVlans.has(v.id) ? "checked" : ""}> <span class="mono">${v.id}</span> ${esc(vlanNameLabel(v))}</label>`).join("") : `<span class="faint">Belum ada VLAN terbaca</span>`}
       </div>
       <div class="faint" style="font-size:12px;margin-top:5px" id="dpPortInfo"></div>
     </div>
 
-    <div style="font-size:12.5px;font-weight:500;margin-bottom:6px">2. Pengaturan Profil Dante AV:</div>
+    <div style="font-size:12.5px;font-weight:500;margin-bottom:6px">2. Pengaturan Profil Dante AV (Standar Resmi Audinate):</div>
     <div style="display:flex;flex-direction:column;gap:8px;margin-bottom:14px">
       <label class="check"><input type="checkbox" id="dpGlobalTrust" checked> <span><b>DSCP Trust Global</b> — <code>${isCX ? "qos trust dscp" : "qos type-of-service diff-services"}</code> <span class="faint">(direkomendasikan agar semua port Dante &amp; uplink langsung trust DSCP)</span></span></label>
       ${isCX ? `<label class="check" id="dpPortTrustRow" style="display:none"><input type="checkbox" id="dpPortTrust" checked> <span><b>Per-Port DSCP Trust</b> — <code>qos trust dscp</code> hanya pada port VLAN terpilih</span></label>` : ""}
-      <label class="check"><input type="checkbox" id="dpDscpMap" checked> <span><b>Prioritas Dante DSCP Map</b> — <code>DSCP 56 (CS7/PTP) → Queue 7</code> &amp; <code>DSCP 46 (EF/Audio) → Queue 6</code></span></label>
+      <label class="check"><input type="checkbox" id="dpDscpMap" checked> <span><b>Prioritas Dante DSCP Map</b> — <code>DSCP 56 (CS7/PTP Clock) → Queue 7</code> &amp; <code>DSCP 46 (EF/Audio) → Queue 6</code></span></label>
+      <label class="check"><input type="checkbox" id="dpDscp8" checked> <span><b>Dante Control / Low Priority Map</b> — <code>DSCP 8 (CS1) → Queue 1</code> <span class="faint">(rekomendasi Audinate agar trafik monitoring tidak mengganggu antrean clock/audio)</span></span></label>
       ${isCX ? `<label class="check"><input type="checkbox" id="dpStrict" ${qos.strictTopQueues ? "" : "checked"}> <span><b>Strict Priority Queue</b> — buat &amp; terapkan <code>qos schedule-profile dante_strict</code> (Queue 0–7 strict priority)${qos.strictTopQueues ? ` <span class="sev okchip" style="font-size:11px">sudah aktif: ${esc(qos.scheduleProfile)}</span>` : ""}</span></label>` : ""}
-      <label class="check"><input type="checkbox" id="dpIgmp" checked> <span><b>IGMP Snooping</b> pada VLAN Audio terpilih <span class="faint">(cegah multicast audio membanjiri semua port)</span></span></label>
-      <label class="check"><input type="checkbox" id="dpQuerier"> <span><b>IGMP Querier</b> pada VLAN terpilih <span class="faint">— ⚠️ centang HANYA di 1 Core Switch per VLAN!</span></span></label>
+      <label class="check"><input type="checkbox" id="dpIgmp" checked> <span><b>IGMP Snooping</b> pada VLAN Audio terpilih <span class="faint">(cegah multicast audio &amp; PTP clock membanjiri port yang tidak butuh)</span></span></label>
+      <label class="check"><input type="checkbox" id="dpQuerier" ${anyQuerierOn ? "checked" : ""}> <span><b>IGMP Querier (Mode Core Switch)</b> pada VLAN terpilih <span class="faint">— ⚠️ centang HANYA di 1 Core Switch per VLAN! (Jika tidak dicentang pada AOS-S, otomatis mengirim <code>no ip igmp querier</code>)</span></span></label>
+      <div id="dpCoreOpts" style="margin-left:24px;padding:8px 10px;border-left:2px solid #38bdf8;background:rgba(14,165,233,.07);border-radius:0 6px 6px 0;display:${anyQuerierOn ? "flex" : "none"};flex-direction:column;gap:6px">
+        <label class="check"><input type="checkbox" id="dpQInterval" checked> <span>Set <code>ip igmp querier interval 30</code> <span class="faint">(menjaga tabel PTP 224.0.1.129 &amp; multicast audio tetap segar)</span></span></label>
+        <label class="check"><input type="checkbox" id="dpSAP" ${anySAPOn ? "checked" : ""}> <span><b>📢 Aktifkan AES67 / SAP Discovery</b> (<code>ip igmp static-group 239.255.255.255</code>) <span class="faint">(standar Audinate UDP 9875 agar pengumuman stream AES67 selalu tertarik ke Core)</span></span></label>
+      </div>
       <label class="check"><input type="checkbox" id="dpNoEEE" ${(!isCX || hasExplicitEEE) ? "checked" : ""}> <span><b>Disable Energy-Efficient Ethernet (EEE)</b> (<code>no energy-efficient-ethernet</code>) pada port VLAN terpilih <span class="faint">— dapat me-reset link ~1-2 detik pada port yg berubah${isCX ? " (AOS-CX default EEE sudah off)" : ""}</span></span></label>
-      <label class="check"><input type="checkbox" id="dpJumbo"> <span><b>Enable Jumbo Frames / MTU</b> (<code>${isCX ? "mtu 9198" : "jumbo"}</code>) <span class="faint">— opsional: aktifkan jika jaringan juga dipakai untuk Video-over-IP (NDI / Dante AV Video / NAS); tidak wajib untuk murni Dante Audio</span></span></label>
+      <label class="check"><input type="checkbox" id="dpJumbo"> <span><b>Enable Jumbo Frames / MTU</b> (<code>${isCX ? "mtu 9198" : "jumbo"}</code>) <span class="faint">— opsional: aktifkan jika jaringan juga dipakai untuk Video-over-IP / NAS</span></span></label>
     </div>
 
     <label class="check"><input type="checkbox" id="dpSave" ${S.saveConfig !== false ? "checked" : ""}> Save to startup config (write memory)</label>
     <div id="dperr"></div>
   </div>
   <div class="foot">
+    <button class="btn" id="dpToFleet" title="Terapkan profil Dante sekaligus ke banyak switch di jaringan">🌐 Buka Multi-Switch Dante Fleet…</button>
     <span class="grow"></span>
     <button class="btn" data-close>Cancel</button>
     <button class="btn primary" id="dpPreviewBtn">Review CLI changes</button>
   </div>`, true);
+
+  $("#dpToFleet", m).onclick = () => {
+    const firstVid = [...pickedVlans][0] || 0;
+    closeModal();
+    openFleetDanteModal(firstVid);
+  };
+  $("#dpQuerier", m).onchange = (e) => {
+    $("#dpCoreOpts", m).style.display = e.target.checked ? "flex" : "none";
+  };
 
   const refreshInfo = () => {
     const ps = portsForPicked();
@@ -2939,6 +2967,8 @@ async function openDanteProfileModal() {
     const portTrust = isCX ? (!globalTrust && $("#dpPortTrust", m).checked) : false;
     const disableEee = $("#dpNoEEE", m).checked;
     const jumboMtu = $("#dpJumbo", m).checked;
+    const igmpOn = $("#dpIgmp", m).checked && vlanIds.length > 0;
+    const querierOn = $("#dpQuerier", m).checked && vlanIds.length > 0;
     const targetPorts = (disableEee && !portTrust && !jumboMtu)
       ? allPorts.filter((pn) => !portByName[pn]?.eeeOff)
       : allPorts;
@@ -2948,9 +2978,13 @@ async function openDanteProfileModal() {
       globalTrust,
       portTrust,
       dscpMap: $("#dpDscpMap", m).checked,
+      dscp8Low: $("#dpDscp8", m).checked,
       strictSchedule: isCX ? $("#dpStrict", m).checked : false,
-      igmpSnooping: $("#dpIgmp", m).checked && vlanIds.length > 0,
-      igmpQuerier: $("#dpQuerier", m).checked && vlanIds.length > 0,
+      igmpSnooping: igmpOn,
+      igmpQuerier: querierOn,
+      disableQuerier: !querierOn && vlanIds.length > 0 && (!isCX || anyQuerierOn),
+      querierInterval: querierOn && $("#dpQInterval", m).checked ? 30 : 0,
+      aes67Sap: querierOn && $("#dpSAP", m).checked,
       disableEee: disableEee && targetPorts.length > 0,
       jumboMtu,
       save: $("#dpSave", m).checked,
@@ -4394,14 +4428,26 @@ async function renderVLANs(soft) {
       igTag = ` <span class="sev warning" style="cursor:pointer" onclick="openNDIMulticastModal(${id})" title="NDI/Audio/Multicast VLAN has IGMP Snooping off on all ${igKnown.length} switches — click to configure">IGMP Off</span>`;
     }
     if (staticSws.length > 0) {
-      const stTip = staticSws.map((s) => `${s.name}: ${(s.vlans.find((x) => x.id === id)?.igmpStaticGroups || []).join(", ")}`).join(" | ");
-      igTag += ` <span class="sev warning" style="cursor:pointer" onclick="openNDIMulticastModal(${id})" title="Static IGMP group aktif (${esc(stTip)}) — klik untuk periksa">📌 static-group</span>`;
+      const sapSws = staticSws.filter((s) => (s.vlans.find((x) => x.id === id)?.igmpStaticGroups || []).includes("239.255.255.255"));
+      const nonSapSws = staticSws.filter((s) => (s.vlans.find((x) => x.id === id)?.igmpStaticGroups || []).some((g) => g !== "239.255.255.255"));
+      if (sapSws.length > 0) {
+        igTag += ` <span class="sev info" style="cursor:pointer" onclick="openFleetDanteModal(${id})" title="Audinate AES67 SAP Discovery (239.255.255.255) aktif pada: ${esc(sapSws.map((s) => s.name).join(", "))}">📢 AES67 SAP</span>`;
+      }
+      if (nonSapSws.length > 0) {
+        const stTip = nonSapSws.map((s) => `${s.name}: ${(s.vlans.find((x) => x.id === id)?.igmpStaticGroups || []).filter((g) => g !== "239.255.255.255").join(", ")}`).join(" | ");
+        igTag += ` <span class="sev warning" style="cursor:pointer" onclick="openNDIMulticastModal(${id})" title="Static IGMP group aktif (${esc(stTip)}) — klik untuk periksa">📌 static-group</span>`;
+      }
     }
+    const isDanteRow = id !== 1 && isDanteVLAN(`${common} ${descHint}`);
     const del = id !== 1 && data.some((s) => s.editable && s.vlans.some((x) => x.id === id));
-    const edit = canEdit ? `<td style="text-align:right;white-space:nowrap">${isMcastVlan || staticSws.length ? `<button class="btn small" onclick="openNDIMulticastModal(${id})" title="Optimalkan IGMP Snooping &amp; Querier pada VLAN ${id}">🎬 NDI</button> ` : ""}<button class="btn small" onclick="openNetVLAN(${id})">Edit</button>${del ? ` <button class="btn small danger" onclick="openNetVLANDelete(${id})">Delete</button>` : ""}</td>` : "";
+    const quickBtn = isDanteRow
+      ? `<button class="btn small" onclick="openFleetDanteModal(${id})" title="Atur profil Audinate Dante AV (QoS, Queue, IGMP, AES67 SAP, EEE) pada VLAN ${id}">🎵 Dante</button> `
+      : (isMcastVlan || staticSws.length ? `<button class="btn small" onclick="openNDIMulticastModal(${id})" title="Optimalkan IGMP Snooping &amp; Querier pada VLAN ${id}">🎬 NDI</button> ` : "");
+    const edit = canEdit ? `<td style="text-align:right;white-space:nowrap">${quickBtn}<button class="btn small" onclick="openNetVLAN(${id})">Edit</button>${del ? ` <button class="btn small danger" onclick="openNetVLANDelete(${id})">Delete</button>` : ""}</td>` : "";
     return `<tr><td><span class="mono">${id}</span> ${esc(common)}${descHint ? ` <span class="faint">(${esc(descHint)})</span>` : ""}${mism ? ` <span class="sev warning" title="${esc(Object.keys(names).join(", "))}">names differ</span>` : ""}${igTag}</td>${cells}${edit}</tr>`;
   });
   $("#main").innerHTML = `<div class="page"><div class="head"><h1>VLANs</h1>${siteSub()}<span class="sub">${ids.length} across ${plural(data.length, "switch").replace("switchs", "switches")}</span><span class="grow"></span>
+      ${canEdit ? `<button class="btn" onclick="openFleetDanteModal()" title="Terapkan standar Audinate Dante AV (QoS DSCP 56/46/8, Strict Queue, IGMP, AES67 SAP, No EEE) ke banyak switch sekaligus">🎵 Dante AV Profile</button>` : ""}
       ${canEdit ? `<button class="btn" onclick="openNDIMulticastModal()" title="Optimalkan IGMP Snooping, 1 Core Querier &amp; bersihkan static-group untuk NDI / Multimedia di semua switch">🎬 NDI Multicast Profile</button>` : ""}
       <button class="btn" onclick="exportVLANMatrixCSV()" title="Export VLAN matrix to CSV">${ICON.download}Export CSV</button>
       ${canEdit ? `<button class="btn primary" onclick="openNetVLAN()">${ICON.plus}New VLAN</button>` : ""}</div>
@@ -4864,10 +4910,15 @@ async function openNDIMulticastModal(preselectVid) {
     $("#ndiSummaryBar", m).innerHTML = `<div class="msg ${missingCnt > 0 || dupQ ? "warnm" : "okm"}" style="margin:0">${sumParts.join("<br>")}</div>`;
 
     const stBox = $("#ndiStaticBox", m);
-    if (meta.statics.length > 0) {
+    const nonSapStatics = meta.statics.filter((x) => x.group !== "239.255.255.255");
+    const sapStatics = meta.statics.filter((x) => x.group === "239.255.255.255");
+    if (nonSapStatics.length > 0) {
       stBox.style.display = "";
-      const descList = meta.statics.map((x) => `${x.swName} (<code>${esc(x.group)}</code>)`).join(", ");
-      $("#ndiRmStaticLbl", m).innerHTML = `🧹 Hapus <b>ip igmp static-group</b> yang terdeteksi pada ${descList} <span class="faint">(biarkan tidak dicentang bila memang sengaja dipakai untuk discovery perangkat tertentu)</span>`;
+      const descList = nonSapStatics.map((x) => `${x.swName} (<code>${esc(x.group)}</code>)`).join(", ");
+      $("#ndiRmStaticLbl", m).innerHTML = `🧹 Hapus <b>ip igmp static-group</b> non-standar pada ${descList} <span class="faint">(grup AES67 SAP 239.255.255.255 tidak akan dihapus)</span>`;
+    } else if (sapStatics.length > 0) {
+      stBox.style.display = "";
+      $("#ndiRmStaticLbl", m).innerHTML = `📢 Terdeteksi <code>239.255.255.255</code> (<b>Audinate AES67 SAP Discovery</b> — standar resmi audio, aman &lt;5 kbps). <span class="faint">Biarkan tidak dicentang kecuali Anda yakin tidak memakai AES67.</span>`;
     } else {
       stBox.style.display = "none";
       if ($("#ndiRmStatic", m)) $("#ndiRmStatic", m).checked = false;
@@ -4889,7 +4940,9 @@ async function openNDIMulticastModal(preselectVid) {
       else if (v.igmpQuerier) curBadges.push(`<span class="sev warning">Querier Only</span>`);
       else curBadges.push(`<span class="sev warning">IGMP Off (Flood)</span>`);
       if (v?.ip) curBadges.push(`<span class="tag mono">${esc(v.ip)}</span>`);
-      if (v?.igmpStaticGroups?.length) curBadges.push(`<span class="sev warning">📌 ${esc(v.igmpStaticGroups.join(", "))}</span>`);
+      for (const g of v?.igmpStaticGroups || []) {
+        curBadges.push(g === "239.255.255.255" ? `<span class="sev info">📢 AES67 SAP</span>` : `<span class="sev warning">📌 ${esc(g)}</span>`);
+      }
 
       const planCell = !s.editable
         ? `<span class="faint" style="font-size:12px">${esc(s.readOnly)}</span>`
@@ -4977,6 +5030,342 @@ async function openNDIMulticastModal(preselectVid) {
       try { return { ...p, cmds: await call("PreviewVLAN", p.s.id, p.ch) }; } catch (e) { return { ...p, error: e.message }; }
     }));
     netVLANReview(vid, previews);
+  };
+}
+
+// ---------- Fleet Dante AV Profile (Multi-Switch Audinate QoS + IGMP + Single Core Querier + AES67 SAP + EEE) ----------
+async function openFleetDanteModal(preselectVid) {
+  let data = [];
+  try {
+    data = siteOnly(await call("VLANOverview"));
+  } catch (e) {
+    toast(e.message, true);
+    return;
+  }
+  data.forEach((s) => { s.vlans = s.vlans || []; s.ports = s.ports || []; });
+  S.vlanData = data;
+  if (!data.length) {
+    toast("Belum ada data VLAN dari switch yang terkumpul", true);
+    return;
+  }
+
+  const allIds = [...new Set(data.flatMap((s) => s.vlans.map((v) => v.id)))].filter((id) => id !== 1).sort((a, b) => a - b);
+  if (!allIds.length) {
+    toast("Belum ada VLAN selain VLAN 1 yang terdeteksi", true);
+    return;
+  }
+
+  const isFiberPort = (p) => p.cage === "sfp" || /sfp|fiber|1000sx|1000lx|100fx|10gbe-(?:sr|lr|er)|dac/i.test(p.type || "");
+
+  const danteMeta = (vid) => {
+    const { common } = commonName(data, vid);
+    const descs = [...new Set(data.map((s) => s.vlans.find((x) => x.id === vid)?.description || "").filter(Boolean))];
+    const desc = descs[0] || "";
+    const carriers = data.filter((s) => s.vlans.some((x) => x.id === vid));
+    const igKnown = carriers.filter((s) => s.vlans.find((x) => x.id === vid)?.igmpKnown);
+    const igOn = igKnown.filter((s) => s.vlans.find((x) => x.id === vid)?.igmpSnooping);
+    const queriers = igKnown.filter((s) => s.vlans.find((x) => x.id === vid)?.igmpQuerier);
+    const hasSAP = carriers.some((s) => (s.vlans.find((x) => x.id === vid)?.igmpStaticGroups || []).includes("239.255.255.255"));
+    const labelText = `${common || ""}${desc && desc.toLowerCase() !== (common || "").toLowerCase() ? (common ? " · " + desc : desc) : ""}`;
+    const score = (isDanteVLAN(labelText) ? 200 : 0) + (hasSAP ? 80 : 0) + (isAudioVLANName(labelText) ? 40 : 0) + (igOn.length > 0 ? 15 : 0);
+    return { vid, common, desc, labelText, carriers, igKnown, igOn, queriers, hasSAP, score };
+  };
+
+  const metas = allIds.map(danteMeta);
+  const sortedMetas = [...metas].sort((a, b) => b.score - a.score || a.vid - b.vid);
+  let activeVid = preselectVid && allIds.includes(preselectVid) ? preselectVid : sortedMetas[0].vid;
+  const pickSw = {};
+
+  const defaultCoreFor = (meta) => {
+    const qWithSAP = meta.queriers.find((s) => (s.vlans.find((x) => x.id === meta.vid)?.igmpStaticGroups || []).includes("239.255.255.255"));
+    if (qWithSAP) return qWithSAP.id;
+    const qWithIP = meta.queriers.find((s) => s.vlans.find((x) => x.id === meta.vid)?.ip);
+    if (qWithIP) return qWithIP.id;
+    if (meta.queriers.length >= 1) return meta.queriers[0].id;
+    const anyWithIP = meta.carriers.find((s) => s.editable && s.vlans.find((x) => x.id === meta.vid)?.ip);
+    return anyWithIP ? anyWithIP.id : "__keep";
+  };
+
+  const initMeta = danteMeta(activeVid);
+  const m = modal(`<h2>🎵 Fleet Dante AV Profile — Multi-Switch Optimizer${S.site ? ` (${esc(siteLabel())})` : ""}</h2><div class="body">
+    ${sitesNote(data.map((s) => s.id))}
+    <p class="muted" style="margin-top:0;font-size:12.8px">Terapkan standar resmi <b>Audinate Dante &amp; AES67</b> ke seluruh switch yang membawa VLAN Sound/Audio sekaligus: <b>QoS DSCP (56 PTP → Q7, 46 Audio → Q6, 8 Low → Q1)</b>, <b>Strict Priority</b>, <b>IGMP Snooping</b>, <b>1 Core Querier + AES67 SAP (239.255.255.255)</b>, serta <b>Disable EEE</b>.</p>
+
+    <div class="row" style="align-items:flex-end">
+      <label class="f" style="flex:1.3"><span>1. Pilih VLAN Sound / Dante / Audio</span>
+        <select id="fdVid">
+          ${sortedMetas.map((mt) => {
+            const st = mt.igKnown.length ? ` [IGMP ${mt.igOn.length}/${mt.igKnown.length}${mt.queriers.length ? ` · ${mt.queriers.length}Q` : ""}${mt.hasSAP ? " · SAP" : ""}]` : "";
+            return `<option value="${mt.vid}" ${mt.vid === activeVid ? "selected" : ""}>VLAN ${mt.vid}${mt.labelText ? " — " + esc(mt.labelText) : ""}${esc(st)}</option>`;
+          }).join("")}
+        </select>
+      </label>
+      <label class="f" style="flex:1.2"><span>2. Core Switch (IGMP Querier Tunggal)</span>
+        <select id="fdCore"></select>
+      </label>
+    </div>
+
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:6px 16px;margin-bottom:12px;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:rgba(15,23,42,.5)">
+      <label class="check"><input type="checkbox" id="fdQoS" checked> <span><b>QoS DSCP Trust + Dante Priority Map</b> <span class="faint">(56→Q7 PTP, 46→Q6 Audio, 8→Q1 Low)</span></span></label>
+      <label class="check"><input type="checkbox" id="fdStrict" checked> <span><b>Strict Priority Queue</b> <span class="faint">(<code>dante_strict</code> pada AOS-CX)</span></span></label>
+      <label class="check"><input type="checkbox" id="fdIgmp" checked> <span><b>IGMP Snooping + Kunci 1 Core Querier</b> <span class="faint">(otomatis <code>no ip igmp querier</code> di switch access)</span></span></label>
+      <label class="check"><input type="checkbox" id="fdSAP" ${initMeta.hasSAP ? "checked" : ""}> <span><b>📢 AES67 SAP di Core Switch</b> <span class="faint">(<code>239.255.255.255</code> + <code>interval 30</code>)</span></span></label>
+      <label class="check"><input type="checkbox" id="fdNoEEE" checked> <span><b>Disable EEE pada Port Audio Tembaga</b> <span class="faint">(cegah jitter/drop PTP clock)</span></span></label>
+    </div>
+
+    <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px;margin-bottom:6px">
+      <span style="font-size:12.5px;color:var(--muted)">3. Switch pada VLAN ini (<b id="fdSelCnt" style="color:var(--text)">0</b> dipilih):</span>
+      <span class="chips">
+        <button type="button" class="chip" id="fdPickPilot">🧪 Pilih 2 Switch Uji Coba</button>
+        <button type="button" class="chip" id="fdPickNeed">⚡ Pilih Semua yang Belum Optimal</button>
+        <button type="button" class="chip" id="fdPickAll">Pilih Semua Switch</button>
+        <button type="button" class="chip" id="fdPickNone">Bersihkan</button>
+      </span>
+    </div>
+
+    <div class="fwscroll" style="max-height:40vh;border:1px solid var(--line);border-radius:8px">
+      <table><thead><tr><th style="width:28px"><input type="checkbox" id="fdAll"></th><th>Switch</th><th>Port Audio</th><th>Kesiapan Dante Saat Ini</th><th>Perubahan yang Akan Dikirim</th></tr></thead>
+      <tbody id="fdRows"></tbody></table>
+    </div>
+
+    <label class="check" style="margin-top:12px"><input type="checkbox" id="fdSave" ${S.saveMem === false ? "" : "checked"} data-savemem> Save to startup config (write memory)</label>
+    <div id="fdErr"></div>
+  </div>
+  <div class="foot">
+    <span class="grow"></span>
+    <button class="btn" data-close>Cancel</button>
+    <button class="btn primary" id="fdPrevBtn">Review CLI Changes</button>
+  </div>`, true);
+
+  const buildDanteReqFor = (s, vid) => {
+    if (!s.editable) return null;
+    const v = (s.vlans || []).find((x) => x.id === vid);
+    if (!v) return null;
+    const isCX = /aos-cx/i.test(s.family || "");
+    const isAOSS = /aos-s/i.test(s.family || "");
+    const qos = s.qos || {};
+    const coreId = $("#fdCore", m).value;
+    const isCore = coreId !== "__keep" && s.id === coreId;
+
+    const wantQoS = $("#fdQoS", m).checked;
+    const wantStrict = $("#fdStrict", m).checked;
+    const wantIgmp = $("#fdIgmp", m).checked;
+    const wantSAP = $("#fdSAP", m).checked;
+    const wantNoEEE = $("#fdNoEEE", m).checked;
+    const save = $("#fdSave", m).checked;
+
+    const portByName = Object.fromEntries((s.ports || []).map((p) => [p.name, p]));
+    const memberSet = new Set([...(v.untagged || []), ...(v.tagged || [])]);
+    const copperMembers = [...memberSet].filter((pn) => portByName[pn] && !isFiberPort(portByName[pn])).sort(portLess);
+
+    const needTrust = wantQoS && qos.globalTrust !== "dscp";
+    const needMap = wantQoS && (qos.dscp56Priority !== 7 || qos.dscp46Priority !== 6);
+    const needMap8 = wantQoS && qos.dscp8Priority !== 1;
+    const needStrict = wantStrict && isCX && !qos.strictTopQueues;
+    const needIgmp = wantIgmp && (!v.igmpKnown || !v.igmpSnooping);
+    const needQuerierOn = wantIgmp && isCore && !v.igmpQuerier;
+    const needQuerierOff = wantIgmp && !isCore && coreId !== "__keep" && (v.igmpQuerier || (isAOSS && needIgmp));
+    const hasSAPNow = (v.igmpStaticGroups || []).includes("239.255.255.255");
+    const needSAP = wantSAP && isCore && !hasSAPNow;
+    const eeeTargetPorts = wantNoEEE
+      ? copperMembers.filter((pn) => isCX ? !!portByName[pn]?.eeeOn : !portByName[pn]?.eeeOff)
+      : [];
+    const needEEE = eeeTargetPorts.length > 0;
+
+    if (!needTrust && !needMap && !needMap8 && !needStrict && !needIgmp && !needQuerierOn && !needQuerierOff && !needSAP && !needEEE) {
+      return null;
+    }
+
+    const summary = [];
+    if (needTrust) summary.push("DSCP Trust");
+    if (needMap || needMap8) summary.push("DSCP Map");
+    if (needStrict) summary.push("Strict Queue");
+    if (needIgmp) summary.push("IGMP On");
+    if (needQuerierOn) summary.push("Core Querier");
+    if (needQuerierOff) summary.push("Querier Off");
+    if (needSAP) summary.push("AES67 SAP");
+    if (needEEE) summary.push(`No-EEE (${eeeTargetPorts.length}p)`);
+
+    return {
+      summary,
+      req: {
+        vlanIds: [vid],
+        ports: eeeTargetPorts,
+        globalTrust: needTrust,
+        portTrust: false,
+        dscpMap: needMap,
+        dscp8Low: needMap8,
+        strictSchedule: needStrict,
+        igmpSnooping: needIgmp || (isAOSS && (needQuerierOn || needQuerierOff || needSAP) && !v.igmpSnooping),
+        igmpQuerier: needQuerierOn || (isCore && needSAP && v.igmpQuerier),
+        disableQuerier: needQuerierOff,
+        querierInterval: (needQuerierOn || (isCore && needSAP)) ? 30 : 0,
+        aes67Sap: needSAP,
+        disableEee: needEEE,
+        jumboMtu: false,
+        save,
+      },
+    };
+  };
+
+  const populateCore = (meta) => {
+    const defCore = defaultCoreFor(meta);
+    $("#fdCore", m).innerHTML = [`<option value="__keep" ${defCore === "__keep" ? "selected" : ""}>Biarkan Querier sesuai kondisi saat ini</option>`]
+      .concat(meta.carriers.filter((s) => s.editable).map((s) => {
+        const v = s.vlans.find((x) => x.id === meta.vid);
+        const tags = [v?.igmpQuerier ? "Querier" : "", v?.ip ? `SVI ${v.ip}` : "", (v?.igmpStaticGroups || []).includes("239.255.255.255") ? "AES67 SAP" : "", s.family || ""].filter(Boolean).join(" · ");
+        return `<option value="${s.id}" ${s.id === defCore ? "selected" : ""}>${esc(s.name)}${tags ? ` (${esc(tags)})` : ""}</option>`;
+      })).join("");
+  };
+
+  const resetNeedPicks = () => {
+    const vid = +$("#fdVid", m).value;
+    for (const s of data) pickSw[s.id] = !!buildDanteReqFor(s, vid);
+  };
+
+  const drawRows = () => {
+    const vid = +$("#fdVid", m).value;
+    const meta = danteMeta(vid);
+    let selCount = 0;
+    const needIds = [];
+
+    $("#fdRows", m).innerHTML = meta.carriers.map((s) => {
+      const v = s.vlans.find((x) => x.id === vid);
+      const pCount = (v?.untagged?.length || 0) + (v?.tagged?.length || 0);
+      const qos = s.qos || {};
+      const isCX = /aos-cx/i.test(s.family || "");
+      const plan = buildDanteReqFor(s, vid);
+      if (plan) needIds.push(s.id);
+      const checked = !!(plan && pickSw[s.id]);
+      if (checked) selCount++;
+
+      const stChips = [];
+      stChips.push(qos.globalTrust === "dscp" ? `<span class="sev okchip">DSCP</span>` : `<span class="sev warning">No DSCP</span>`);
+      if (qos.dscp56Priority === 7 && qos.dscp46Priority === 6) stChips.push(`<span class="sev okchip">56/46${qos.dscp8Priority === 1 ? "/8" : ""}</span>`);
+      if (isCX) stChips.push(qos.strictTopQueues ? `<span class="sev okchip">Strict</span>` : `<span class="sev info">DWRR</span>`);
+      stChips.push(v?.igmpSnooping ? `<span class="sev ${v.igmpQuerier ? "okchip" : "info"}">IGMP${v.igmpQuerier ? "+Q" : ""}</span>` : `<span class="sev warning">IGMP Off</span>`);
+      if ((v?.igmpStaticGroups || []).includes("239.255.255.255")) stChips.push(`<span class="sev info">📢 SAP</span>`);
+
+      const changeCell = !s.editable
+        ? `<span class="faint" style="font-size:12px">${esc(s.readOnly)}</span>`
+        : plan ? `<span class="sev info">${esc(plan.summary.join(" + "))}</span>` : `<span class="ok" style="font-size:12.5px">✓ Dante Optimal</span>`;
+
+      return `<tr>
+        <td><input type="checkbox" data-fdsw="${s.id}" ${checked ? "checked" : ""} ${!s.editable || !plan ? "disabled" : ""}></td>
+        <td><b>${esc(s.name)}</b> <span class="faint" style="font-size:12px">${esc(s.family)}</span>${siteTag(s.id)}${s.online ? "" : ` <span class="sev warning">offline</span>`}</td>
+        <td class="mono">${pCount ? `${v.untagged?.length || 0}U / ${v.tagged?.length || 0}T` : `<span class="faint">0 port</span>`}</td>
+        <td>${stChips.join(" ")}</td>
+        <td>${changeCell}</td>
+      </tr>`;
+    }).join("");
+
+    $("#fdSelCnt", m).textContent = String(selCount);
+    $("#fdAll", m).checked = needIds.length > 0 && needIds.every((id) => pickSw[id]);
+    $("#fdPrevBtn", m).disabled = selCount === 0;
+  };
+
+  populateCore(initMeta);
+  resetNeedPicks();
+  drawRows();
+
+  $("#fdVid", m).onchange = () => {
+    activeVid = +$("#fdVid", m).value;
+    const mt = danteMeta(activeVid);
+    $("#fdSAP", m).checked = mt.hasSAP;
+    populateCore(mt);
+    resetNeedPicks();
+    drawRows();
+  };
+  for (const sel of ["#fdCore", "#fdQoS", "#fdStrict", "#fdIgmp", "#fdSAP", "#fdNoEEE"]) {
+    $(sel, m).onchange = () => { resetNeedPicks(); drawRows(); };
+  }
+  $("#fdSave", m).onchange = drawRows;
+
+  $("#fdRows", m).addEventListener("change", (e) => {
+    const cb = e.target.closest("[data-fdsw]");
+    if (!cb) return;
+    pickSw[cb.dataset.fdsw] = cb.checked;
+    drawRows();
+  });
+  $("#fdAll", m).onchange = (e) => {
+    for (const s of data) pickSw[s.id] = e.target.checked;
+    drawRows();
+  };
+  $("#fdPickNeed", m).onclick = () => { resetNeedPicks(); drawRows(); };
+  $("#fdPickAll", m).onclick = () => { for (const s of data) pickSw[s.id] = true; drawRows(); };
+  $("#fdPickNone", m).onclick = () => { for (const s of data) pickSw[s.id] = false; drawRows(); };
+  $("#fdPickPilot", m).onclick = () => {
+    const vid = +$("#fdVid", m).value;
+    let cnt = 0;
+    for (const s of data) {
+      const need = !!buildDanteReqFor(s, vid);
+      if (need && s.online && cnt < 2) { pickSw[s.id] = true; cnt++; }
+      else pickSw[s.id] = false;
+    }
+    if (!cnt) toast("Semua switch online pada VLAN ini sudah optimal!");
+    drawRows();
+  };
+
+  $("#fdPrevBtn", m).onclick = async () => {
+    const vid = +$("#fdVid", m).value;
+    const todo = [];
+    for (const s of data) {
+      if (!pickSw[s.id]) continue;
+      const plan = buildDanteReqFor(s, vid);
+      if (plan) todo.push({ s, plan });
+    }
+    if (!todo.length) {
+      $("#fdErr", m).innerHTML = `<div class="msg err">Pilih minimal 1 switch yang membutuhkan perubahan.</div>`;
+      return;
+    }
+    $("#fdPrevBtn", m).disabled = true;
+    const items = await Promise.all(todo.map(async (t) => {
+      try { return { ...t, cmds: await call("PreviewDanteProfile", t.s.id, t.plan.req) }; }
+      catch (e) { return { ...t, error: e.message }; }
+    }));
+    fleetDanteReview(vid, items);
+  };
+}
+
+function fleetDanteReview(vid, items) {
+  const ok = items.filter((p) => !p.error);
+  const block = (p, i) => `<div class="panel" style="margin:0 0 10px;padding:10px 12px">
+    <div style="display:flex;align-items:center;gap:8px;margin-bottom:6px"><b>${esc(p.s.name)}</b>${siteTag(p.s.id)} <span class="sev info">${esc(p.plan.summary.join(" + "))}</span><span class="grow" style="flex:1"></span><span id="fdst${i}"></span></div>
+    ${p.error ? `<div class="msg err">${esc(p.error)}. Switch ini dilewati.</div>` : `<pre class="code mono" id="fdtx${i}" style="margin:0">${esc(p.cmds.join("\n"))}</pre>`}</div>`;
+  const m = modal(`<h2>Review Dante AV Profile — VLAN ${vid}${S.site ? ` at ${esc(siteLabel())}` : ""}</h2><div class="body">
+    ${S.site ? "" : sitesNote(ok.map((p) => p.s.id))}
+    <p class="muted" style="margin-top:0">${plural(ok.length, "switch").replace("switchs", "switches")} akan dikonfigurasi satu per satu. Perubahan <code>no energy-efficient-ethernet</code> pada port yang baru diubah dapat me-reset link singkat (~1–2 detik).</p>
+    ${items.map(block).join("")}<div id="fdres"></div></div>
+    <div class="foot"><span class="grow"></span><button class="btn" data-close>Cancel</button><button class="btn primary" id="fdapply" ${ok.length ? "" : "disabled"}>Apply to ${plural(ok.length, "switch").replace("switchs", "switches")}</button></div>`, true);
+
+  $("#fdapply", m).onclick = async () => {
+    const b = $("#fdapply", m);
+    b.disabled = true;
+    b.textContent = "Sending…";
+    $("[data-close]", m).disabled = true;
+    let good = 0;
+    for (const [i, p] of items.entries()) {
+      if (p.error) continue;
+      const st = $(`#fdst${i}`, m);
+      st.innerHTML = `<span class="faint">sending…</span>`;
+      try {
+        const r = await call("ApplyDanteProfile", p.s.id, p.plan.req);
+        $(`#fdtx${i}`, m).textContent = r.transcript.join("\n");
+        st.innerHTML = r.ok ? `<span class="sev okchip">done</span>` : `<span class="sev critical" title="${esc(r.error)}">failed</span>`;
+        if (!r.ok) $(`#fdtx${i}`, m).insertAdjacentHTML("afterend", `<div class="msg err">${esc(r.error)}</div>`);
+        if (r.ok) good++;
+      } catch (e) {
+        st.innerHTML = `<span class="sev critical">failed</span>`;
+        $(`#fdtx${i}`, m).insertAdjacentHTML("afterend", `<div class="msg err">${esc(e.message)}</div>`);
+      }
+    }
+    $("#fdres", m).innerHTML = good === ok.length
+      ? `<div class="msg okm">Selesai diterapkan pada ${plural(good, "switch").replace("switchs", "switches")}. Data switch sedang dibaca ulang.</div>`
+      : `<div class="msg err">${good} dari ${ok.length} switch berhasil diubah. Periksa pesan error di atas.</div>`;
+    b.remove();
+    const c = $("[data-close]", m);
+    c.disabled = false;
+    c.textContent = "Close";
   };
 }
 

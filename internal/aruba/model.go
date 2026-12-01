@@ -187,6 +187,7 @@ type QoSInfo struct {
 	GlobalTrust     string `json:"globalTrust,omitempty"`     // "dscp", "cos", "none" (AOS-CX) or "dscp" (AOS-S diff-services)
 	DSCP56Priority  int    `json:"dscp56Priority"`            // mapped priority for DSCP 56 (CS7/PTP), -1 if default/unset
 	DSCP46Priority  int    `json:"dscp46Priority"`            // mapped priority for DSCP 46 (EF/Audio), -1 if default/unset
+	DSCP8Priority   int    `json:"dscp8Priority"`             // mapped priority for DSCP 8 (CS1/Dante low), -1 if default/unset
 	ScheduleProfile string `json:"scheduleProfile,omitempty"` // AOS-CX applied global schedule profile name
 	StrictTopQueues bool   `json:"strictTopQueues,omitempty"` // true when strict priority serves highest queues (or AOS-S default)
 	GlobalEEEOff    bool   `json:"globalEeeOff,omitempty"`    // true if global "no energy-efficient-ethernet" is configured

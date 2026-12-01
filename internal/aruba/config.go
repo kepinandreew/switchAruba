@@ -398,6 +398,9 @@ func EnrichCachedVLANs(snap *Snapshot) {
 			snap.VLANs[i].IGMPQuerierL2 = true
 		}
 	}
+	if qosInfo, _, _ := ParseQoSConfig(snap.Family, snap.RunningConfig); qosInfo != nil {
+		snap.QoS = qosInfo
+	}
 }
 
 func firstField(s string) string {
@@ -547,6 +550,7 @@ func ParseQoSConfig(f Family, cfg string) (*QoSInfo, map[string]bool, map[string
 		Known:          true,
 		DSCP56Priority: -1,
 		DSCP46Priority: -1,
+		DSCP8Priority:  -1,
 	}
 	if f == FamilyAOSS {
 		// AOS-S hardware queues default to strict priority scheduling.
@@ -640,6 +644,8 @@ func ParseQoSConfig(f Family, cfg string) (*QoSInfo, map[string]bool, map[string
 					info.DSCP56Priority = prio
 				case "46", "101110", "ef":
 					info.DSCP46Priority = prio
+				case "8", "08", "001000", "cs1":
+					info.DSCP8Priority = prio
 				}
 			}
 		}

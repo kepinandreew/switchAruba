@@ -139,7 +139,7 @@ func TestDuplicateQuerierAndStaticGroupIssues(t *testing.T) {
 		Family:      aruba.FamilyAOSCX,
 		CollectedAt: now,
 		VLANs: []aruba.VLAN{
-			{ID: 30, Name: "VLAN30", Description: "Multimedia", Untagged: []string{"1/1/1"}, IGMPConfigKnown: true, IGMPSnooping: true, IGMPQuerier: true},
+			{ID: 30, Name: "VLAN30", Description: "Multimedia", Untagged: []string{"1/1/1"}, IGMPConfigKnown: true, IGMPSnooping: true, IGMPQuerier: true, IGMPStaticGroups: []string{"239.255.1.10"}},
 			{ID: 31, Name: "VLAN31", Description: "Sound", Untagged: []string{"1/1/2"}, IGMPConfigKnown: true, IGMPSnooping: true, IGMPQuerier: true, IGMPStaticGroups: []string{"239.255.255.255"}},
 		},
 	}
@@ -155,7 +155,10 @@ func TestDuplicateQuerierAndStaticGroupIssues(t *testing.T) {
 	iss1 := evaluate(sw1, st, snap1, store.Settings{})
 	foundStatic := false
 	for _, x := range iss1 {
-		if x.Category == "Multicast" && strings.Contains(x.Title, "IGMP static-group") {
+		if x.Category == "Multicast" && strings.Contains(x.Title, "239.255.255.255") {
+			t.Fatalf("standard AES67 SAP group 239.255.255.255 should not trigger a warning, got %+v", x)
+		}
+		if x.Category == "Multicast" && strings.Contains(x.Title, "IGMP static-group") && strings.Contains(x.Title, "239.255.1.10") {
 			foundStatic = true
 		}
 	}

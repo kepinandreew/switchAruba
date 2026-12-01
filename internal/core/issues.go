@@ -301,13 +301,20 @@ func evaluate(sw store.Switch, st *Status, snap *aruba.Snapshot, set store.Setti
 		}
 	}
 	for _, v := range snap.VLANs {
-		if len(v.IGMPStaticGroups) > 0 {
+		var nonSAPStatic []string
+		for _, g := range v.IGMPStaticGroups {
+			// 239.255.255.255 (UDP 9875) is standard Audinate AES67 SAP stream discovery — intentional & <5 kbps!
+			if g != "239.255.255.255" {
+				nonSAPStatic = append(nonSAPStatic, g)
+			}
+		}
+		if len(nonSAPStatic) > 0 {
 			rmHint := fmt.Sprintf("vlan %d → no ip igmp static-group <addr>", v.ID)
 			if snap.Family == aruba.FamilyAOSCX && !v.IGMPStaticL2 {
 				rmHint = fmt.Sprintf("interface vlan %d → no ip igmp static-group <addr>", v.ID)
 			}
-			add(Warning, "Multicast", fmt.Sprintf("IGMP static-group configured on %s: %s", vlanLabel(v), strings.Join(v.IGMPStaticGroups, ", ")),
-				"Static multicast group joins force this switch to continuously pull/forward that stream even when no active receiver is listening. Keep only if required by a specific discovery/audio device, or remove in Edit VLAN / NDI Multicast Profile ("+rmHint+").")
+			add(Warning, "Multicast", fmt.Sprintf("IGMP static-group configured on %s: %s", vlanLabel(v), strings.Join(nonSAPStatic, ", ")),
+				"Static multicast group joins force this switch to continuously pull/forward that stream even when no active receiver is listening. Keep only if required by a specific device, or remove in Edit VLAN / NDI Multicast Profile ("+rmHint+").")
 		}
 		if !v.IGMPConfigKnown || (len(v.Untagged)+len(v.Tagged) == 0) || !isMulticastPriorityVLAN(v, dscpPorts) {
 			continue
